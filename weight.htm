@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PD Monitor — Waga Pacjenta</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+
+  <!-- Górny pasek nawigacji -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse" id="conn-dot"></div>
+        <div>
+          <h1 class="text-lg font-semibold tracking-tight text-white">PD Monitor</h1>
+          <p class="text-xs text-slate-400">Monitorowanie Wagi Pacjenta</p>
+        </div>
+      </div>
+
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800 text-xs" aria-label="Nawigacja stron">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Panel</a>
+        <a href="stats.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Statystyki</a>
+        <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Symulacja</a>
+        <a href="weight.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Waga</a>
+        <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Raport</a>
+      </nav>
+
+      <div class="flex items-center gap-2" id="header-actions" style="display: none;">
+        <button id="export-csv-btn"
+          class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          Eksport CSV
+        </button>
+        <button id="logout-btn"
+          class="px-3 py-1.5 text-xs font-medium rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-300 border border-rose-800/60 transition">
+          Wyloguj
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+
+    <!-- Ekran logowania -->
+    <section id="login-section" class="max-w-md mx-auto mt-12 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+      <h2 class="text-xl font-semibold text-white mb-1">Dostęp do dziennika wagi</h2>
+      <p class="text-sm text-slate-400 mb-6">Zaloguj się danymi konta Firebase połączonego z wagą M5Stack.</p>
+
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label class="block text-xs font-medium text-slate-400 uppercase mb-1">Email</label>
+          <input type="email" id="email-input" required
+            class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500"
+            placeholder="pacjent@example.com" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-400 uppercase mb-1">Hasło</label>
+          <input type="password" id="password-input" required
+            class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500"
+            placeholder="••••••••" />
+        </div>
+        <p id="login-error" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit"
+          class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">
+          Połącz z bazą pomiarów
+        </button>
+      </form>
+    </section>
+
+    <!-- Główny widok wagi pacjenta -->
+    <section id="dashboard-section" class="space-y-6 hidden">
+
+      <!-- 1. Wykres wagi z linią trendu (na górze) -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-sm font-semibold text-white">Wykres Wagi Pacjenta i Linia Trendu</h2>
+            <p class="text-xs text-slate-400 mt-0.5" id="trend-summary">Oczekiwanie na pomiary...</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-3 text-xs bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800">
+              <span class="text-slate-400">Ostatnia por.: <strong id="stat-latest" class="text-white font-mono">-- kg</strong></span>
+              <span class="text-slate-700">|</span>
+              <span class="text-slate-400">Śr. 7d (por.): <strong id="stat-avg-7d" class="text-sky-400 font-mono">-- kg</strong></span>
+              <span class="text-slate-700">|</span>
+              <span class="text-slate-400">Zmiana (por.): <strong id="stat-delta" class="text-amber-300 font-mono">-- kg</strong></span>
+            </div>
+            <div class="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs">
+              <button data-range="30" class="range-btn px-2.5 py-1 rounded bg-sky-600 text-white font-medium">30 pom.</button>
+              <button data-range="90" class="range-btn px-2.5 py-1 rounded text-slate-400 hover:text-white">90 pom.</button>
+              <button data-range="all" class="range-btn px-2.5 py-1 rounded text-slate-400 hover:text-white">Wszystkie</button>
+            </div>
+          </div>
+        </div>
+        <div class="h-72">
+          <canvas id="weightChart"></canvas>
+        </div>
+      </div>
+
+      <!-- 2. Statystyki tygodniowe i miesięczne -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-white">Statystyki Tygodnia i Miesiąca</h2>
+            <p class="text-xs text-slate-400">Podsumowanie zmian masy ciała w okresach</p>
+          </div>
+          <div class="flex gap-2 text-xs">
+            <button data-period="weekly" class="period-btn px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-medium">Tygodniowe (ISO)</button>
+            <button data-period="monthly" class="period-btn px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700">Miesięczne</button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-900/50">
+                <th class="py-3 px-4">Okres</th>
+                <th class="py-3 px-4">Pomiary / Dni</th>
+                <th class="py-3 px-4">Śr. poranna</th>
+                <th class="py-3 px-4">Śr. ogółem</th>
+                <th class="py-3 px-4">Min / Max</th>
+                <th class="py-3 px-4">Zmiana (por.)</th>
+                <th class="py-3 px-4">Zakres (Max − Min)</th>
+              </tr>
+            </thead>
+            <tbody id="periodic-tbody" class="divide-y divide-slate-800/70 text-sm">
+              <tr>
+                <td colspan="7" class="py-6 text-center text-slate-500">Obliczanie statystyk...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 3. Wszystkie pomiary wagi pacjenta (na dole) -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-3">
+            <h2 class="text-sm font-semibold text-white">Wszystkie Pomiary Wagi Pacjenta</h2>
+            <span class="text-xs text-slate-500" id="record-count">0 pomiarów</span>
+          </div>
+          <div class="flex flex-wrap gap-2 text-xs">
+            <button data-filter="all" class="filter-btn px-2.5 py-1 rounded bg-sky-600 text-white">Wszystkie</button>
+            <button data-filter="morning" class="filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">Poranne (do 10:00)</button>
+            <button data-filter="other" class="filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">Inne</button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-900/50">
+                <th class="py-3 px-4">Data i godzina</th>
+                <th class="py-3 px-4">Typ</th>
+                <th class="py-3 px-4">Waga (kg)</th>
+                <th class="py-3 px-4">Waga (g)</th>
+                <th class="py-3 px-4">Zmiana vs poprz.</th>
+              </tr>
+            </thead>
+            <tbody id="records-tbody" class="divide-y divide-slate-800/70 text-sm">
+              <tr>
+                <td colspan="5" class="py-8 text-center text-slate-500">Oczekiwanie na dane...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- Firebase Modular SDK (v10) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, query, limit, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
+      authDomain: "healthtracker-b7c01.firebaseapp.com",
+      projectId: "healthtracker-b7c01",
+      storageBucket: "healthtracker-b7c01.firebasestorage.app",
+      messagingSenderId: "907017911490",
+      appId: "1:907017911490:web:0692513b3ac12491368f5b"
+    };
+    const COLLECTION_NAME = "weights";
+    const PATIENT_WEIGHT_EVENT = "patient_weight";
+    const MORNING_CUTOFF_HOUR = 10; // Pierwszy pomiar do godziny 10:00 włącznie
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    let allRecords = [];     // Najnowsze najpierw
+    let weeklyStats = [];
+    let monthlyStats = [];
+    let currentPeriodTab = "weekly";
+    let currentRange = "30";
+    let currentFilter = "all";
+    let unsubscribeSnapshot = null;
+    let weightChartInstance = null;
+
+    const loginSection = document.getElementById("login-section");
+    const dashboardSection = document.getElementById("dashboard-section");
+    const headerActions = document.getElementById("header-actions");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const periodicTbody = document.getElementById("periodic-tbody");
+    const tbody = document.getElementById("records-tbody");
+
+    // Logowanie
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      loginError.classList.add("hidden");
+      const email = document.getElementById("email-input").value.trim();
+      const password = document.getElementById("password-input").value;
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (err) {
+        loginError.textContent = "Błąd logowania: " + err.message;
+        loginError.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        loginSection.classList.add("hidden");
+        dashboardSection.classList.remove("hidden");
+        headerActions.style.display = "flex";
+        startListeningToFirestore();
+      } else {
+        loginSection.classList.remove("hidden");
+        dashboardSection.classList.add("hidden");
+        headerActions.style.display = "none";
+        if (unsubscribeSnapshot) unsubscribeSnapshot();
+      }
+    });
+
+    // Odczyt wyłącznie rekordów patient_weight z Firestore
+    function startListeningToFirestore() {
+      const q = query(collection(db, COLLECTION_NAME), limit(600));
+
+      unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
+        const parsed = snapshot.docs.map(docSnap => {
+          const d = docSnap.data();
+          let ts = null;
+          if (d.recorded_at && d.recorded_at.toDate) {
+            ts = d.recorded_at.toDate();
+          } else if (docSnap._document && docSnap._document.createTime && docSnap._document.createTime.timestamp) {
+            ts = docSnap._document.createTime.timestamp.toDate();
+          }
+          const weightKg = Number(d.weight_kg ?? d.weight ?? 0);
+          return {
+            id: docSnap.id,
+            event_type: d.event_type || "unknown",
+            weight_kg: weightKg,
+            weight_g: Number(d.weight_g ?? Math.round(weightKg * 1000)),
+            recorded_at: ts
+          };
+        }).filter(r => r.event_type === PATIENT_WEIGHT_EVENT && r.weight_kg > 0);
+
+        // Sortowanie chronologiczne rosnąco, aby wyznaczyć pierwszy pomiar do 10:00 każdego dnia
+        parsed.sort((a, b) => {
+          const timeA = a.recorded_at ? a.recorded_at.getTime() : 0;
+          const timeB = b.recorded_at ? b.recorded_at.getTime() : 0;
+          return timeA - timeB;
+        });
+
+        const seenMorningDays = new Set();
+        parsed.forEach(r => {
+          if (!r.recorded_at) {
+            r.is_morning = false;
+            return;
+          }
+          const h = r.recorded_at.getHours();
+          const m = r.recorded_at.getMinutes();
+          const s = r.recorded_at.getSeconds();
+          const isUpToCutoff = (h < MORNING_CUTOFF_HOUR) || (h === MORNING_CUTOFF_HOUR && m === 0 && s === 0);
+          const dayKey = toLocalDateKey(r.recorded_at);
+          if (isUpToCutoff && !seenMorningDays.has(dayKey)) {
+            r.is_morning = true;
+            seenMorningDays.add(dayKey);
+          } else {
+            r.is_morning = false;
+          }
+        });
+
+        // Odwrócenie do kolejności malejącej (najnowsze na górze)
+        parsed.reverse();
+
+        // Wyliczenie różnicy względem poprzedniego (starszego) pomiaru
+        allRecords = parsed.map((r, idx) => {
+          const prev = idx < parsed.length - 1 ? parsed[idx + 1] : null;
+          return {
+            ...r,
+            delta_kg: prev ? (r.weight_kg - prev.weight_kg) : null
+          };
+        });
+
+        document.getElementById("record-count").textContent = `${allRecords.length} pomiarów`;
+
+        weeklyStats = computePeriodicStats(allRecords, "weekly");
+        monthlyStats = computePeriodicStats(allRecords, "monthly");
+
+        updateChart();
+        renderPeriodicTable();
+        renderTable();
+      }, (error) => {
+        console.error("Firestore read error:", error);
+        tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-rose-400">Błąd odczytu z bazy: ${error.message}</td></tr>`;
+      });
+    }
+
+    // --- Funkcje kalendarzowe ISO Week i Miesiąc ---
+    function toLocalDateKey(dateObj) {
+      return dateObj.toLocaleDateString("sv-SE");
+    }
+
+    function getISOWeekInfo(date) {
+      const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+      const dayNum = d.getUTCDay() || 7;
+      d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+      const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+      const weekNo = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+      const year = d.getUTCFullYear();
+
+      const monday = new Date(date);
+      const diffToMon = (monday.getDay() + 6) % 7;
+      monday.setDate(monday.getDate() - diffToMon);
+      const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
+
+      const fmt = (dt) => dt.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" });
+      return {
+        key: `${year}-W${String(weekNo).padStart(2, "0")}`,
+        label: `Tydz. ${weekNo} (${fmt(monday)}–${fmt(sunday)})`,
+        sortKey: year * 100 + weekNo
+      };
+    }
+
+    function getMonthInfo(date) {
+      const year = date.getFullYear();
+      const month = date.getMonth() + 1;
+      const monthNames = ["Sty", "Lut", "Mar", "Kwi", "Maj", "Cze", "Lip", "Sie", "Wrz", "Paź", "Lis", "Gru"];
+      return {
+        key: `${year}-${String(month).padStart(2, "0")}`,
+        label: `${monthNames[month - 1]} ${year}`,
+        sortKey: year * 100 + month
+      };
+    }
+
+    // --- Agregacja statystyk tygodniowych i miesięcznych ---
+    function computePeriodicStats(records, mode) {
+      const chron = records.filter(r => r.recorded_at).slice().reverse();
+      const groups = new Map();
+
+      chron.forEach(r => {
+        const info = mode === "weekly" ? getISOWeekInfo(r.recorded_at) : getMonthInfo(r.recorded_at);
+        if (!groups.has(info.key)) {
+          groups.set(info.key, {
+            key: info.key,
+            label: info.label,
+            sortKey: info.sortKey,
+            count: 0,
+            sumKg: 0,
+            morningCount: 0,
+            morningSumKg: 0,
+            firstMorningKg: null,
+            lastMorningKg: null,
+            minKg: r.weight_kg,
+            maxKg: r.weight_kg,
+            activeDays: new Set()
+          });
+        }
+
+        const g = groups.get(info.key);
+        g.count += 1;
+        g.sumKg += r.weight_kg;
+        if (r.weight_kg < g.minKg) g.minKg = r.weight_kg;
+        if (r.weight_kg > g.maxKg) g.maxKg = r.weight_kg;
+        g.activeDays.add(toLocalDateKey(r.recorded_at));
+
+        if (r.is_morning) {
+          g.morningCount += 1;
+          g.morningSumKg += r.weight_kg;
+          if (g.firstMorningKg === null) g.firstMorningKg = r.weight_kg;
+          g.lastMorningKg = r.weight_kg;
+        }
+      });
+
+      return Array.from(groups.values())
+        .sort((a, b) => b.sortKey - a.sortKey)
+        .map(g => ({
+          ...g,
+          daysCount: g.activeDays.size,
+          avgKg: g.sumKg / g.count,
+          avgMorningKg: g.morningCount > 0 ? (g.morningSumKg / g.morningCount) : null,
+          deltaMorningKg: g.morningCount >= 2 ? (g.lastMorningKg - g.firstMorningKg) : null,
+          spreadKg: g.maxKg - g.minKg
+        }));
+    }
+
+    // --- Regresja liniowa liczona wyłącznie na wadze porannej (oś X = czas w dniach) ---
+    function computeMorningTrend(chronRecords) {
+      const morningEntries = [];
+      const t0 = chronRecords.length > 0 && chronRecords[0].recorded_at
+        ? chronRecords[0].recorded_at.getTime()
+        : 0;
+      const useTime = chronRecords.every(r => r.recorded_at !== null);
+
+      const allXs = chronRecords.map((r, i) =>
+        useTime ? (r.recorded_at.getTime() - t0) / 86400000 : i
+      );
+
+      chronRecords.forEach((r, i) => {
+        if (r.is_morning) {
+          morningEntries.push({ x: allXs[i], y: r.weight_kg });
+        }
+      });
+
+      if (morningEntries.length < 2) return null;
+
+      const n = morningEntries.length;
+      const meanX = morningEntries.reduce((a, p) => a + p.x, 0) / n;
+      const meanY = morningEntries.reduce((a, p) => a + p.y, 0) / n;
+
+      let num = 0;
+      let den = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = morningEntries[i].x - meanX;
+        num += dx * (morningEntries[i].y - meanY);
+        den += dx * dx;
+      }
+      if (den === 0) return null;
+
+      const slope = num / den; // kg/dzień (gdy useTime)
+      const intercept = meanY - slope * meanX;
+      return {
+        slopePerDay: useTime ? slope : null,
+        values: allXs.map(x => Number((slope * x + intercept).toFixed(3)))
+      };
+    }
+
+    // --- Formatowanie ---
+    function formatDateTime(dateObj) {
+      if (!dateObj) return "Brak czasu";
+      return dateObj.toLocaleString("pl-PL", {
+        day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"
+      });
+    }
+
+    function formatShortDate(dateObj) {
+      if (!dateObj) return "—";
+      return dateObj.toLocaleString("pl-PL", {
+        day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
+      });
+    }
+
+    function formatSignedKg(val, decimals = 3) {
+      if (val === null || isNaN(val)) return `<span class="text-slate-500">—</span>`;
+      const sign = val > 0 ? "+" : "";
+      const color = val > 0.001 ? "text-amber-300" : (val < -0.001 ? "text-emerald-400" : "text-slate-400");
+      return `<span class="${color} font-medium">${sign}${val.toFixed(decimals)} kg</span>`;
+    }
+
+    // --- Wykres z linią trendu i skróconym podsumowaniem ---
+    function getChronSlice() {
+      const chron = allRecords.slice().reverse();
+      if (currentRange === "all") return chron;
+      const n = Number(currentRange);
+      return chron.slice(-n);
+    }
+
+    function updateSummaryPills(chronSlice, trend) {
+      const latestEl = document.getElementById("stat-latest");
+      const avg7El = document.getElementById("stat-avg-7d");
+      const deltaEl = document.getElementById("stat-delta");
+      const trendSummaryEl = document.getElementById("trend-summary");
+
+      if (allRecords.length === 0) {
+        latestEl.textContent = "-- kg";
+        avg7El.textContent = "-- kg";
+        deltaEl.textContent = "-- kg";
+        trendSummaryEl.textContent = "Brak zapisanych pomiarów wagi pacjenta (event_type: patient_weight).";
+        return;
+      }
+
+      const latestMorning = allRecords.find(r => r.is_morning);
+      latestEl.textContent = latestMorning ? `${latestMorning.weight_kg.toFixed(2)} kg` : "-- kg";
+
+      const nowMs = Date.now();
+      const weekMs = 7 * 24 * 60 * 60 * 1000;
+      const last7dMorning = allRecords.filter(r => r.is_morning && r.recorded_at && (nowMs - r.recorded_at.getTime()) <= weekMs);
+      if (last7dMorning.length > 0) {
+        const avg7 = last7dMorning.reduce((a, r) => a + r.weight_kg, 0) / last7dMorning.length;
+        avg7El.textContent = `${avg7.toFixed(2)} kg`;
+      } else {
+        avg7El.textContent = "-- kg";
+      }
+
+      const morningInSlice = chronSlice.filter(r => r.is_morning);
+      const otherInSlice = chronSlice.length - morningInSlice.length;
+
+      if (morningInSlice.length >= 2) {
+        const delta = morningInSlice[morningInSlice.length - 1].weight_kg - morningInSlice[0].weight_kg;
+        const sign = delta > 0 ? "+" : "";
+        deltaEl.textContent = `${sign}${delta.toFixed(2)} kg`;
+      } else {
+        deltaEl.textContent = "-- kg";
+      }
+
+      if (trend && trend.slopePerDay !== null) {
+        const perWeek = trend.slopePerDay * 7;
+        const perMonth = trend.slopePerDay * 30;
+        const sW = perWeek > 0 ? "+" : "";
+        const sM = perMonth > 0 ? "+" : "";
+        trendSummaryEl.textContent =
+          `Poranne (do 10:00): ${morningInSlice.length} • Inne: ${otherInSlice} • Trend poranny: ${sW}${perWeek.toFixed(2)} kg/tydz. (${sM}${perMonth.toFixed(2)} kg/mies.)`;
+      } else {
+        trendSummaryEl.textContent =
+          `Poranne (do 10:00): ${morningInSlice.length} • Inne: ${otherInSlice} • Potrzeba min. 2 pomiarów porannych w różnych dniach do linii trendu.`;
+      }
+    }
+
+    function updateChart() {
+      const chronSlice = getChronSlice();
+      const trend = computeMorningTrend(chronSlice);
+      updateSummaryPills(chronSlice, trend);
+
+      const labels = chronSlice.map(r => formatShortDate(r.recorded_at));
+      const morningWeights = chronSlice.map(r => r.is_morning ? r.weight_kg : null);
+      const otherWeights = chronSlice.map(r => !r.is_morning ? r.weight_kg : null);
+
+      const datasets = [
+        {
+          label: "Waga poranna (do 10:00)",
+          data: morningWeights,
+          borderColor: "#38bdf8",
+          backgroundColor: "rgba(56, 189, 248, 0.14)",
+          fill: true,
+          spanGaps: true,
+          tension: 0.2,
+          pointRadius: chronSlice.length > 60 ? 2.5 : 4,
+          pointHoverRadius: 6,
+          borderWidth: 2
+        },
+        {
+          label: "Inne pomiary",
+          data: otherWeights,
+          borderColor: "#a78bfa",
+          backgroundColor: "rgba(167, 139, 250, 0.85)",
+          showLine: false,
+          pointStyle: "triangle",
+          pointRadius: chronSlice.length > 60 ? 3 : 5,
+          pointHoverRadius: 7
+        }
+      ];
+
+      if (trend) {
+        datasets.splice(1, 0, {
+          label: "Linia trendu (waga poranna)",
+          data: trend.values,
+          borderColor: "#fbbf24",
+          backgroundColor: "#fbbf24",
+          borderDash: [6, 6],
+          borderWidth: 2,
+          pointRadius: 0,
+          pointHoverRadius: 0,
+          fill: false,
+          tension: 0
+        });
+      }
+
+      const ctx = document.getElementById("weightChart").getContext("2d");
+      if (weightChartInstance) weightChartInstance.destroy();
+
+      weightChartInstance = new Chart(ctx, {
+        type: "line",
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { labels: { color: "#cbd5e1", font: { size: 12 } } },
+            tooltip: {
+              filter: (item) => item.parsed.y !== null,
+              callbacks: {
+                label: (item) => `${item.dataset.label}: ${Number(item.parsed.y).toFixed(3)} kg`
+              }
+            }
+          },
+          scales: {
+            x: { ticks: { color: "#94a3b8", maxRotation: 30 }, grid: { color: "rgba(51,65,85,0.3)" } },
+            y: {
+              title: { display: true, text: "Waga (kg)", color: "#38bdf8" },
+              ticks: { color: "#94a3b8" },
+              grid: { color: "rgba(51,65,85,0.3)" }
+            }
+          }
+        }
+      });
+    }
+
+    document.querySelectorAll(".range-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".range-btn").forEach(b => {
+          b.className = "range-btn px-2.5 py-1 rounded text-slate-400 hover:text-white";
+        });
+        btn.className = "range-btn px-2.5 py-1 rounded bg-sky-600 text-white font-medium";
+        currentRange = btn.dataset.range;
+        updateChart();
+      });
+    });
+
+    // --- Tabela statystyk tygodniowych i miesięcznych ---
+    function renderPeriodicTable() {
+      const rows = currentPeriodTab === "weekly" ? weeklyStats : monthlyStats;
+      if (rows.length === 0) {
+        periodicTbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-500">Brak pomiarów wagi pacjenta do agregacji.</td></tr>`;
+        return;
+      }
+
+      periodicTbody.innerHTML = rows.map(s => `
+        <tr class="hover:bg-slate-800/40 transition">
+          <td class="py-3 px-4 font-medium text-white whitespace-nowrap">${s.label}</td>
+          <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${s.count} pom. <span class="text-slate-400">(${s.morningCount} por.) / ${s.daysCount} dni</span></td>
+          <td class="py-3 px-4 font-mono text-sky-400 font-semibold whitespace-nowrap">${s.avgMorningKg !== null ? `${s.avgMorningKg.toFixed(2)} kg` : "—"}</td>
+          <td class="py-3 px-4 font-mono text-slate-300 whitespace-nowrap">${s.avgKg.toFixed(2)} kg</td>
+          <td class="py-3 px-4 font-mono text-slate-300 whitespace-nowrap">${s.minKg.toFixed(2)} / ${s.maxKg.toFixed(2)} kg</td>
+          <td class="py-3 px-4 font-mono whitespace-nowrap">${formatSignedKg(s.deltaMorningKg, 2)}</td>
+          <td class="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">${s.spreadKg.toFixed(2)} kg</td>
+        </tr>
+      `).join("");
+    }
+
+    document.querySelectorAll(".period-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".period-btn").forEach(b => {
+          b.className = "period-btn px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700";
+        });
+        btn.className = "period-btn px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-medium";
+        currentPeriodTab = btn.dataset.period;
+        renderPeriodicTable();
+      });
+    });
+
+    // --- Tabela wszystkich pomiarów ---
+    function renderTable() {
+      const filtered = allRecords.filter(r => {
+        if (currentFilter === "morning") return r.is_morning;
+        if (currentFilter === "other") return !r.is_morning;
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-500">Brak pomiarów dla wybranego filtra.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(r => {
+        const badge = r.is_morning
+          ? `<span class="px-2 py-0.5 text-xs font-medium rounded-full bg-sky-950 text-sky-300 border border-sky-800/50">Poranna</span>`
+          : `<span class="px-2 py-0.5 text-xs font-medium rounded-full bg-violet-950 text-violet-300 border border-violet-800/50">Inny</span>`;
+        return `
+          <tr class="hover:bg-slate-800/40 transition">
+            <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatDateTime(r.recorded_at)}</td>
+            <td class="py-3 px-4 whitespace-nowrap">${badge}</td>
+            <td class="py-3 px-4 font-mono text-white whitespace-nowrap">${r.weight_kg.toFixed(3)} kg</td>
+            <td class="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">${r.weight_g} g</td>
+            <td class="py-3 px-4 font-mono whitespace-nowrap">${formatSignedKg(r.delta_kg, 3)}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    document.querySelectorAll(".filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".filter-btn").forEach(b => {
+          b.className = "filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700";
+        });
+        btn.className = "filter-btn px-2.5 py-1 rounded bg-sky-600 text-white";
+        currentFilter = btn.dataset.filter;
+        renderTable();
+      });
+    });
+
+    // Eksport CSV
+    document.getElementById("export-csv-btn").addEventListener("click", () => {
+      const headers = ["Timestamp_UTC", "Type", "Weight_kg", "Weight_g", "Delta_kg"];
+      const rows = allRecords.map(r => [
+        r.recorded_at ? r.recorded_at.toISOString() : "",
+        r.is_morning ? "morning" : "other",
+        r.weight_kg.toFixed(3),
+        r.weight_g,
+        r.delta_kg !== null ? r.delta_kg.toFixed(3) : ""
+      ]);
+
+      const csvContent = [headers, ...rows]
+        .map(row => row.map(val => `"${String(val).replace(/"/g, '""')}"`).join(","))
+        .join("\n");
+
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `waga_pacjenta_${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+    });
+  </script>
+</body>
+</html>

@@ -31,6 +31,67 @@
       line-height: 1.35;
     }
 
+    /* Górne menu nawigacyjne (ukrywane przy druku) */
+    .top-nav {
+      max-width: 1280px;
+      margin: 0 auto 14px auto;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .top-nav-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #ffffff;
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .top-nav-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 9999px;
+      background: #34d399;
+    }
+
+    .top-nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      background: #020617;
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid #1e293b;
+    }
+
+    .top-nav-links a {
+      color: #cbd5e1;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 6px;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .top-nav-links a:hover {
+      background: #1e293b;
+      color: #ffffff;
+    }
+
+    .top-nav-links a.active {
+      background: #0284c7;
+      color: #ffffff;
+    }
+
     /* Ekran logowania (w stylu index.htm) */
     .login-card {
       max-width: 400px;
@@ -235,7 +296,7 @@
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
-      .login-card, .toolbar, .no-print { display: none !important; }
+      .top-nav, .login-card, .toolbar, .no-print { display: none !important; }
       .report-container {
         display: block !important;
         max-width: 100%;
@@ -263,6 +324,21 @@
   </style>
 </head>
 <body>
+
+  <!-- Górne menu nawigacyjne -->
+  <nav class="top-nav no-print" aria-label="Nawigacja stron">
+    <div class="top-nav-brand">
+      <span class="top-nav-dot"></span>
+      <span>PD Monitor</span>
+    </div>
+    <div class="top-nav-links">
+      <a href="index.htm">Panel</a>
+      <a href="stats.htm">Statystyki</a>
+      <a href="simulate.htm">Symulacja</a>
+      <a href="weight.htm">Waga</a>
+      <a href="raport.htm" class="active" aria-current="page">Raport</a>
+    </div>
+  </nav>
 
   <!-- Ekran logowania (identyczny przepływ jak w index.htm) -->
   <section id="login-section" class="login-card">
@@ -299,7 +375,7 @@
         <div class="report-meta" id="report-date-range">Kolekcja: weights</div>
       </div>
       <div class="report-patient">
-        <div><strong>Waga pacjenta:</strong> 85.0 kg</div>
+        <div><strong>Waga pacjenta:</strong> <span id="header-patient-weight">85.0 kg</span></div>
         <div><strong>Płyn dializacyjny:</strong> 1,5% Glukoza (1,22 Ca)</div>
       </div>
     </div>
@@ -423,22 +499,49 @@
       unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
         const docsChronological = snapshot.docs.map(doc => doc.data()).reverse();
         const dayMap = new Map();
+        const patientWeightByDay = new Map();
+        let latestPatientWeight = null;
+        let usedCount = 0;
 
         docsChronological.forEach(d => {
-          if (d.event_type !== "drain" && d.event_type !== "lavage_summary") return;
-
           const ts = d.recorded_at && d.recorded_at.toDate ? d.recorded_at.toDate() : null;
           if (!ts) return;
 
           const dateKey = ts.toLocaleDateString("sv-SE");
           const timeStr = ts.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
 
+          // Waga pacjenta nie jest liczona do UF ani wymian — zapamiętujemy ją wyłącznie do wyświetlenia
+          if (d.event_type === "patient_weight") {
+            const wKg = Number(d.weight_kg ?? d.weight ?? 0);
+            if (wKg > 0) {
+              const formatted = `${wKg.toFixed(1)} kg`;
+              patientWeightByDay.set(dateKey, formatted);
+              latestPatientWeight = formatted;
+            }
+            return;
+          }
+
+          if (d.event_type !== "drain" && d.event_type !== "lavage_summary" && d.event_type !== "urine") return;
+          usedCount++;
+
           if (!dayMap.has(dateKey)) {
             dayMap.set(dateKey, {
               date: dateKey,
               patientWeight: DEFAULT_PATIENT_WEIGHT,
-              exchanges: []
+              exchanges: [],
+              urineMl: 0,
+              urineCount: 0
             });
+          }
+
+          // Mocz doliczany jest do dobowego UF (bez wpływu na liczbę wymian i przepływ cewnika)
+          if (d.event_type === "urine") {
+            const urineMl = Number(d.weight_g ?? Math.round(Number(d.weight_kg ?? d.weight ?? 0) * 1000));
+            if (urineMl > 0) {
+              dayMap.get(dateKey).urineMl += urineMl;
+              dayMap.get(dateKey).urineCount += 1;
+            }
+            return;
           }
 
           const isLavage = (d.event_type === "lavage_summary");
@@ -464,28 +567,40 @@
           });
         });
 
+        // Uzupełnienie wyświetlanej wagi pacjenta dla dni z pomiarami PD / moczu
+        dayMap.forEach((day, dateKey) => {
+          if (patientWeightByDay.has(dateKey)) {
+            day.patientWeight = patientWeightByDay.get(dateKey);
+          }
+        });
+        document.getElementById("header-patient-weight").textContent = latestPatientWeight || DEFAULT_PATIENT_WEIGHT;
+
         const sortedDays = Array.from(dayMap.values()).sort((a, b) => b.date.localeCompare(a.date));
-        statusText.textContent = `Pobrano ${snapshot.size} rekordów (${sortedDays.length} dni w raporcie)`;
+        statusText.textContent = `Uwzględniono ${usedCount} pomiarów PD/moczu z ${snapshot.size} pobranych (${sortedDays.length} dni w raporcie)`;
 
         if (sortedDays.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:16px;">Brak zakończonych drenaży w kolekcji "${COLLECTION_NAME}".</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:16px;">Brak zakończonych drenaży ani pomiarów moczu w kolekcji "${COLLECTION_NAME}".</td></tr>`;
           return;
         }
 
         tbody.innerHTML = sortedDays.map(day => {
           const list = day.exchanges;
-          let totalIn = 0, totalOut = 0, totalUf = 0, flowSum = 0, flowCount = 0;
+          let totalIn = 0, totalOut = 0, totalDrainUf = 0, flowSum = 0, flowCount = 0;
 
           list.forEach(ex => {
             totalIn += ex.inMl;
             totalOut += ex.outMl;
-            totalUf += ex.ufMl;
+            totalDrainUf += ex.ufMl;
             if (ex.flow > 0) { flowSum += ex.flow; flowCount++; }
           });
 
+          const totalUf = totalDrainUf + day.urineMl;
           const avgFlow = flowCount > 0 ? Math.round(flowSum / flowCount) : 0;
           const ufClass = totalUf >= 0 ? "uf-pos" : "uf-neg";
-          const fluidsText = `${list.length} × ${DEFAULT_FLUID_LABEL}`;
+          const fluidsText = list.length > 0 ? `${list.length} × ${DEFAULT_FLUID_LABEL}` : "—";
+          const urineLine = day.urineMl > 0
+            ? `<div class="sum-line"><span>Mocz (${day.urineCount}):</span><strong>+${day.urineMl} ml</strong></div>`
+            : "";
 
           return `
             <tr>
@@ -499,6 +614,7 @@
               <td class="cell-summary">
                 <div class="sum-line"><span>Wlew:</span><strong>${totalIn} ml</strong></div>
                 <div class="sum-line"><span>Drenaż:</span><strong>${totalOut} ml</strong></div>
+                ${urineLine}
                 <div class="sum-line"><span>UF dobowe:</span><strong class="${ufClass}">${formatSignedMl(totalUf)}</strong></div>
                 <div class="sum-line"><span>Śr. przepływ:</span><span>${avgFlow} g/min</span></div>
               </td>

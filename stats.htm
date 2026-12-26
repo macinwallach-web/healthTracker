@@ -20,6 +20,14 @@
         </div>
       </div>
 
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800 text-xs" aria-label="Nawigacja stron">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Panel</a>
+        <a href="stats.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Statystyki</a>
+        <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Symulacja</a>
+        <a href="weight.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Waga</a>
+        <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Raport</a>
+      </nav>
+
       <div class="flex items-center gap-2" id="header-actions" style="display: none;">
         <button id="export-csv-btn"
           class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
@@ -151,10 +159,11 @@
             <h2 class="text-sm font-semibold text-white">Historia Pojedynczych Pomiarów</h2>
             <span class="text-xs text-slate-500" id="record-count">0 rekordów</span>
           </div>
-          <div class="flex gap-2 text-xs">
+          <div class="flex flex-wrap gap-2 text-xs">
             <button data-filter="all" class="filter-btn px-2.5 py-1 rounded bg-sky-600 text-white">Wszystkie</button>
             <button data-filter="drain" class="filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">Tylko drenaże</button>
             <button data-filter="fresh" class="filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">Świeże worki</button>
+            <button data-filter="urine" class="filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">Mocz</button>
           </div>
         </div>
 
@@ -198,6 +207,7 @@
       appId: "1:907017911490:web:0692513b3ac12491368f5b"
     };
     const COLLECTION_NAME = "weights";
+    const EXCLUDED_EVENT_TYPES = new Set(["patient_weight"]);
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
@@ -276,7 +286,7 @@
             flow_rate_g_min: d.flow_rate_g_min !== undefined ? Number(d.flow_rate_g_min) : null,
             recorded_at: ts
           };
-        });
+        }).filter(r => !EXCLUDED_EVENT_TYPES.has(r.event_type));
 
         allRecords.sort((a, b) => {
           const timeA = a.recorded_at ? a.recorded_at.getTime() : 0;
@@ -335,12 +345,16 @@
       };
     }
 
-    // --- Agregacja statystyk tygodniowych i miesięcznych ---
+    function toLocalDateKey(dateObj) {
+      return dateObj.toLocaleDateString("sv-SE");
+    }
+
+    // --- Agregacja statystyk tygodniowych i miesięcznych (PD + mocz w UF; bez wagi pacjenta) ---
     function computePeriodicStats(records, mode) {
-      const drains = records.filter(r => r.event_type === "drain" && r.recorded_at);
+      const relevant = records.filter(r => (r.event_type === "drain" || r.event_type === "urine") && r.recorded_at);
       const groups = new Map();
 
-      drains.forEach(r => {
+      relevant.forEach(r => {
         const info = mode === "weekly" ? getISOWeekInfo(r.recorded_at) : getMonthInfo(r.recorded_at);
         if (!groups.has(info.key)) {
           groups.set(info.key, {
@@ -349,8 +363,12 @@
             shortLabel: info.shortLabel,
             sortKey: info.sortKey,
             drainCount: 0,
-            ufCount: 0,
+            drainUfCount: 0,
+            drainUfMl: 0,
+            urineCount: 0,
+            totalUrineMl: 0,
             totalUfMl: 0,
+            ufCount: 0,
             flowSum: 0,
             flowCount: 0,
             durationSum: 0,
@@ -360,20 +378,29 @@
         }
 
         const g = groups.get(info.key);
-        g.drainCount += 1;
-        g.activeDays.add(r.recorded_at.toISOString().slice(0, 10));
+        g.activeDays.add(toLocalDateKey(r.recorded_at));
 
-        if (r.uf_ml !== null && !isNaN(r.uf_ml)) {
-          g.totalUfMl += r.uf_ml;
+        if (r.event_type === "drain") {
+          g.drainCount += 1;
+          if (r.uf_ml !== null && !isNaN(r.uf_ml)) {
+            g.drainUfMl += r.uf_ml;
+            g.drainUfCount += 1;
+            g.totalUfMl += r.uf_ml;
+            g.ufCount += 1;
+          }
+          if (r.flow_rate_g_min !== null && r.flow_rate_g_min > 0) {
+            g.flowSum += r.flow_rate_g_min;
+            g.flowCount += 1;
+          }
+          if (r.drain_duration_sec !== null && r.drain_duration_sec > 0) {
+            g.durationSum += r.drain_duration_sec;
+            g.durationCount += 1;
+          }
+        } else if (r.event_type === "urine" && r.weight_g > 0) {
+          g.urineCount += 1;
+          g.totalUrineMl += r.weight_g;
+          g.totalUfMl += r.weight_g;
           g.ufCount += 1;
-        }
-        if (r.flow_rate_g_min !== null && r.flow_rate_g_min > 0) {
-          g.flowSum += r.flow_rate_g_min;
-          g.flowCount += 1;
-        }
-        if (r.drain_duration_sec !== null && r.drain_duration_sec > 0) {
-          g.durationSum += r.drain_duration_sec;
-          g.durationCount += 1;
         }
       });
 
@@ -385,7 +412,7 @@
             ...g,
             daysCount: g.activeDays.size,
             avgDailyUfMl: g.ufCount > 0 ? Math.round(g.totalUfMl / days) : null,
-            avgExchangeUfMl: g.ufCount > 0 ? Math.round(g.totalUfMl / g.ufCount) : null,
+            avgExchangeUfMl: g.drainUfCount > 0 ? Math.round(g.drainUfMl / g.drainUfCount) : null,
             avgFlow: g.flowCount > 0 ? (g.flowSum / g.flowCount) : null,
             avgDurationSec: g.durationCount > 0 ? Math.round(g.durationSum / g.durationCount) : null
           };
@@ -419,33 +446,51 @@
       const nowMs = Date.now();
       const dayMs = 24 * 60 * 60 * 1000;
       const drains = records.filter(r => r.event_type === "drain" && r.recorded_at);
+      const urines = records.filter(r => r.event_type === "urine" && r.recorded_at);
       const freshBags = records.filter(r => r.event_type === "fresh");
 
-      // 1. 24h Net UF
+      // 1. 24h Net UF (drenaże PD + mocz; bez wagi pacjenta)
       const drains24h = drains.filter(r => (nowMs - r.recorded_at.getTime()) <= dayMs && r.uf_ml !== null);
-      const sumUf24h = drains24h.reduce((acc, r) => acc + r.uf_ml, 0);
+      const urines24h = urines.filter(r => (nowMs - r.recorded_at.getTime()) <= dayMs && r.weight_g > 0);
+      const sumDrainUf24h = drains24h.reduce((acc, r) => acc + r.uf_ml, 0);
+      const sumUrine24h = urines24h.reduce((acc, r) => acc + r.weight_g, 0);
+      const sumUf24h = sumDrainUf24h + sumUrine24h;
       const uf24El = document.getElementById("kpi-uf-24h");
-      if (drains24h.length > 0) {
+      if (drains24h.length > 0 || urines24h.length > 0) {
         uf24El.textContent = `${sumUf24h > 0 ? "+" : ""}${sumUf24h} ml`;
         uf24El.className = `text-2xl font-bold mt-1 ${sumUf24h >= 0 ? "text-emerald-400" : "text-rose-400"}`;
-        document.getElementById("kpi-uf-sub").textContent = `Z ${drains24h.length} drenaży w ostatnich 24h`;
+        if (drains24h.length > 0 && urines24h.length > 0) {
+          document.getElementById("kpi-uf-sub").textContent = `PD: ${sumDrainUf24h > 0 ? "+" : ""}${sumDrainUf24h} ml + mocz: ${sumUrine24h} ml`;
+        } else if (drains24h.length > 0) {
+          document.getElementById("kpi-uf-sub").textContent = `Z ${drains24h.length} drenaży w ostatnich 24h`;
+        } else {
+          document.getElementById("kpi-uf-sub").textContent = `Tylko mocz (${urines24h.length} pom.) w ostatnich 24h`;
+        }
       } else {
         uf24El.textContent = "-- ml";
-        document.getElementById("kpi-uf-sub").textContent = "Brak drenaży w ostatnich 24h";
+        uf24El.className = "text-2xl font-bold mt-1 text-emerald-400";
+        document.getElementById("kpi-uf-sub").textContent = "Brak drenaży i moczu w ostatnich 24h";
       }
 
-      // 2. Średnia dobowa UF: 7 dni vs 30 dni
+      // 2. Średnia dobowa UF (PD + mocz): 7 dni vs 30 dni
+      const ufEvents = records.filter(r =>
+        r.recorded_at && (
+          (r.event_type === "drain" && r.uf_ml !== null) ||
+          (r.event_type === "urine" && r.weight_g > 0)
+        )
+      );
       const calcAvgDaily = (daysBack) => {
-        const subset = drains.filter(r => (nowMs - r.recorded_at.getTime()) <= daysBack * dayMs && r.uf_ml !== null);
+        const subset = ufEvents.filter(r => (nowMs - r.recorded_at.getTime()) <= daysBack * dayMs);
         if (subset.length === 0) return null;
-        const uniqueDays = new Set(subset.map(r => r.recorded_at.toISOString().slice(0, 10))).size || 1;
-        const total = subset.reduce((a, r) => a + r.uf_ml, 0);
+        const uniqueDays = new Set(subset.map(r => toLocalDateKey(r.recorded_at))).size || 1;
+        const total = subset.reduce((a, r) => a + (r.event_type === "urine" ? r.weight_g : r.uf_ml), 0);
         return Math.round(total / uniqueDays);
       };
       const avg7d = calcAvgDaily(7);
       const avg30d = calcAvgDaily(30);
       const fmtSign = (v) => v === null ? "--" : `${v > 0 ? "+" : ""}${v}`;
       document.getElementById("kpi-uf-7d-30d").textContent = `${fmtSign(avg7d)} / ${fmtSign(avg30d)} ml`;
+      document.getElementById("kpi-uf-7d-30d-sub").textContent = "Średni bilans dobowy PD + mocz (ml/d)";
 
       // 3. Średni przepływ cewnika (30 dni)
       const recentFlows = drains.filter(r => (nowMs - r.recorded_at.getTime()) <= 30 * dayMs && r.flow_rate_g_min > 0);
@@ -477,11 +522,16 @@
           ? `<span class="${s.avgFlow >= 100 ? "text-sky-400" : "text-amber-400 font-semibold"}">${s.avgFlow.toFixed(0)} g/min</span>`
           : "—";
 
+        const urineInfo = s.urineCount > 0 ? ` <span class="text-sky-400 text-xs">/ ${s.urineCount} mocz</span>` : "";
+        const ufBreakdown = s.totalUrineMl > 0
+          ? `<div class="text-[10px] text-slate-400">PD: ${s.drainUfMl > 0 ? "+" : ""}${s.drainUfMl} / mocz: +${s.totalUrineMl}</div>`
+          : "";
+
         return `
           <tr class="hover:bg-slate-800/40 transition">
             <td class="py-3 px-4 font-medium text-white whitespace-nowrap">${s.label}</td>
-            <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${s.daysCount} dni / <span class="text-slate-400">${s.drainCount} wym.</span></td>
-            <td class="py-3 px-4 font-mono whitespace-nowrap">${s.ufCount > 0 ? formatUF(s.totalUfMl) : "—"}</td>
+            <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${s.daysCount} dni / <span class="text-slate-400">${s.drainCount} wym.</span>${urineInfo}</td>
+            <td class="py-3 px-4 font-mono whitespace-nowrap">${s.ufCount > 0 ? formatUF(s.totalUfMl) : "—"}${ufBreakdown}</td>
             <td class="py-3 px-4 font-mono whitespace-nowrap">${formatUF(s.avgDailyUfMl)}</td>
             <td class="py-3 px-4 font-mono whitespace-nowrap">${formatUF(s.avgExchangeUfMl)}</td>
             <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatDuration(s.avgDurationSec)}</td>
@@ -517,10 +567,13 @@
           badge = `<span class="px-2 py-0.5 text-xs font-medium rounded-full bg-rose-950 text-rose-300 border border-rose-800/50">Drenaż</span>`;
         } else if (r.event_type === "fresh") {
           badge = `<span class="px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800/50">Świeży worek</span>`;
+        } else if (r.event_type === "urine") {
+          badge = `<span class="px-2 py-0.5 text-xs font-medium rounded-full bg-sky-950 text-sky-300 border border-sky-800/50">Mocz</span>`;
         }
 
         const prevFreshStr = r.prev_fresh_kg !== null ? `${r.prev_fresh_kg.toFixed(3)} kg` : "—";
         const flowStr = r.flow_rate_g_min !== null ? `${r.flow_rate_g_min.toFixed(0)} g/min` : "—";
+        const effectiveUfMl = r.event_type === "urine" ? r.weight_g : r.uf_ml;
 
         return `
           <tr class="hover:bg-slate-800/40 transition">
@@ -528,7 +581,7 @@
             <td class="py-3 px-4 whitespace-nowrap">${badge}</td>
             <td class="py-3 px-4 font-mono text-white whitespace-nowrap">${r.weight_kg.toFixed(3)} kg <span class="text-xs text-slate-500">(${r.weight_g} g)</span></td>
             <td class="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">${prevFreshStr}</td>
-            <td class="py-3 px-4 font-mono whitespace-nowrap">${formatUF(r.uf_ml)}</td>
+            <td class="py-3 px-4 font-mono whitespace-nowrap">${formatUF(effectiveUfMl)}</td>
             <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatDuration(r.drain_duration_sec)}</td>
             <td class="py-3 px-4 text-sky-400 font-mono whitespace-nowrap">${flowStr}</td>
           </tr>
@@ -573,17 +626,17 @@
         ufData = drainsChron.map(r => r.uf_ml ?? 0);
         flowData = drainsChron.map(r => r.flow_rate_g_min ?? 0);
       } else if (currentChartMode === "weekly") {
-        document.getElementById("chart-title").textContent = "Podsumowanie Tygodniowe (Suma UF i Śr. Przepływ)";
+        document.getElementById("chart-title").textContent = "Podsumowanie Tygodniowe (Suma UF + mocz i Śr. Przepływ)";
         document.getElementById("chart-subtitle").textContent = "Ostatnie 12 tygodni kalendarzowych";
-        ufBarLabel = "Tygodniowa suma UF (ml)";
+        ufBarLabel = "Tygodniowe UF + mocz (ml)";
         const weeksChron = weeklyStats.slice(0, 12).reverse();
         labels = weeksChron.map(w => w.shortLabel);
         ufData = weeksChron.map(w => w.totalUfMl);
         flowData = weeksChron.map(w => w.avgFlow ? Math.round(w.avgFlow) : 0);
       } else if (currentChartMode === "monthly") {
-        document.getElementById("chart-title").textContent = "Podsumowanie Miesięczne (Suma UF i Śr. Przepływ)";
+        document.getElementById("chart-title").textContent = "Podsumowanie Miesięczne (Suma UF + mocz i Śr. Przepływ)";
         document.getElementById("chart-subtitle").textContent = "Ostatnie 12 miesięcy";
-        ufBarLabel = "Miesięczna suma UF (ml)";
+        ufBarLabel = "Miesięczne UF + mocz (ml)";
         const monthsChron = monthlyStats.slice(0, 12).reverse();
         labels = monthsChron.map(m => m.label);
         ufData = monthsChron.map(m => m.totalUfMl);
@@ -652,7 +705,7 @@
         r.event_type,
         r.weight_kg.toFixed(3),
         r.prev_fresh_kg !== null ? r.prev_fresh_kg.toFixed(3) : "",
-        r.uf_ml !== null ? r.uf_ml : "",
+        r.event_type === "urine" ? r.weight_g : (r.uf_ml !== null ? r.uf_ml : ""),
         r.drain_duration_sec !== null ? r.drain_duration_sec : "",
         r.flow_rate_g_min !== null ? r.flow_rate_g_min.toFixed(1) : ""
       ]);

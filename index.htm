@@ -20,6 +20,14 @@
         </div>
       </div>
 
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800 text-xs" aria-label="Page navigation">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Dashboard</a>
+        <a href="stats.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Stats</a>
+        <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Simulate</a>
+        <a href="weight.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Weight</a>
+        <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Report</a>
+      </nav>
+
       <div class="flex items-center gap-2" id="header-actions" style="display: none;">
         <button id="export-csv-btn"
           class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
@@ -109,10 +117,11 @@
       <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
         <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold text-white">Patient Exchange Log</h2>
-          <div class="flex gap-2 text-xs">
+          <div class="flex flex-wrap gap-2 text-xs">
             <button data-filter="all" class="filter-btn px-2.5 py-1 rounded bg-sky-600 text-white">All</button>
             <button data-filter="drain" class="filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">Drains Only</button>
             <button data-filter="fresh" class="filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">Fresh Bags</button>
+            <button data-filter="urine" class="filter-btn px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:bg-slate-700">Urine</button>
           </div>
         </div>
 
@@ -170,6 +179,7 @@
 
         };
     const COLLECTION_NAME = "weights"; // Must match COLLECTION in your M5Stack config.h
+    const EXCLUDED_EVENT_TYPES = new Set(["patient_weight"]);
     // =========================================================================
 
     const app = initializeApp(firebaseConfig);
@@ -242,7 +252,7 @@
             flow_rate_g_min: d.flow_rate_g_min !== undefined ? Number(d.flow_rate_g_min) : null,
             recorded_at: ts
           };
-        });
+        }).filter(r => !EXCLUDED_EVENT_TYPES.has(r.event_type));
 
         document.getElementById("record-count").textContent = `${allRecords.length} records`;
         updateKPIs(allRecords);
@@ -283,18 +293,29 @@
 
       const drains = records.filter(r => r.event_type === "drain");
       const freshBags = records.filter(r => r.event_type === "fresh");
+      const urines = records.filter(r => r.event_type === "urine");
 
-      // 1. 24h Net UF
+      // 1. 24h Net UF (PD drains + urine; patient_weight excluded)
       const drains24h = drains.filter(r => r.recorded_at && (nowMs - r.recorded_at.getTime()) <= dayMs && r.uf_ml !== null);
-      const sumUf24h = drains24h.reduce((acc, r) => acc + r.uf_ml, 0);
+      const urines24h = urines.filter(r => r.recorded_at && (nowMs - r.recorded_at.getTime()) <= dayMs && r.weight_g > 0);
+      const sumDrainUf24h = drains24h.reduce((acc, r) => acc + r.uf_ml, 0);
+      const sumUrine24h = urines24h.reduce((acc, r) => acc + r.weight_g, 0);
+      const sumUf24h = sumDrainUf24h + sumUrine24h;
       const uf24El = document.getElementById("kpi-uf-24h");
-      if (drains24h.length > 0) {
+      if (drains24h.length > 0 || urines24h.length > 0) {
         uf24El.textContent = `${sumUf24h > 0 ? "+" : ""}${sumUf24h} ml`;
         uf24El.className = `text-2xl font-bold mt-1 ${sumUf24h >= 0 ? "text-emerald-400" : "text-rose-400"}`;
-        document.getElementById("kpi-uf-sub").textContent = `Across ${drains24h.length} drain(s) in last 24h`;
+        if (drains24h.length > 0 && urines24h.length > 0) {
+          document.getElementById("kpi-uf-sub").textContent = `PD: ${sumDrainUf24h > 0 ? "+" : ""}${sumDrainUf24h} ml + Urine: ${sumUrine24h} ml`;
+        } else if (drains24h.length > 0) {
+          document.getElementById("kpi-uf-sub").textContent = `Across ${drains24h.length} drain(s) in last 24h`;
+        } else {
+          document.getElementById("kpi-uf-sub").textContent = `Urine only: ${urines24h.length} record(s) in last 24h`;
+        }
       } else {
         uf24El.textContent = "-- ml";
-        document.getElementById("kpi-uf-sub").textContent = "No UF drains in last 24h";
+        uf24El.className = "text-2xl font-bold mt-1 text-emerald-400";
+        document.getElementById("kpi-uf-sub").textContent = "No UF drains or urine in last 24h";
       }
 
       // 2. Last Exchange UF
@@ -337,10 +358,13 @@
           badge = `<span class="px-2 py-0.5 text-xs font-medium rounded-full bg-rose-950 text-rose-300 border border-rose-800/50">Drain</span>`;
         } else if (r.event_type === "fresh") {
           badge = `<span class="px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800/50">Fresh Bag</span>`;
+        } else if (r.event_type === "urine") {
+          badge = `<span class="px-2 py-0.5 text-xs font-medium rounded-full bg-sky-950 text-sky-300 border border-sky-800/50">Urine</span>`;
         }
 
         const prevFreshStr = r.prev_fresh_kg !== null ? `${r.prev_fresh_kg.toFixed(3)} kg` : "—";
         const flowStr = r.flow_rate_g_min !== null ? `${r.flow_rate_g_min.toFixed(0)} g/min` : "—";
+        const effectiveUfMl = r.event_type === "urine" ? r.weight_g : r.uf_ml;
 
         return `
           <tr class="hover:bg-slate-800/40 transition">
@@ -348,7 +372,7 @@
             <td class="py-3 px-4 whitespace-nowrap">${badge}</td>
             <td class="py-3 px-4 font-mono text-white whitespace-nowrap">${r.weight_kg.toFixed(3)} kg <span class="text-xs text-slate-500">(${r.weight_g} g)</span></td>
             <td class="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">${prevFreshStr}</td>
-            <td class="py-3 px-4 font-mono whitespace-nowrap">${formatUF(r.uf_ml)}</td>
+            <td class="py-3 px-4 font-mono whitespace-nowrap">${formatUF(effectiveUfMl)}</td>
             <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatDuration(r.drain_duration_sec)}</td>
             <td class="py-3 px-4 text-sky-400 font-mono whitespace-nowrap">${flowStr}</td>
           </tr>
@@ -441,7 +465,7 @@
         r.event_type,
         r.weight_kg.toFixed(3),
         r.prev_fresh_kg !== null ? r.prev_fresh_kg.toFixed(3) : "",
-        r.uf_ml !== null ? r.uf_ml : "",
+        r.event_type === "urine" ? r.weight_g : (r.uf_ml !== null ? r.uf_ml : ""),
         r.drain_duration_sec !== null ? r.drain_duration_sec : "",
         r.flow_rate_g_min !== null ? r.flow_rate_g_min.toFixed(1) : ""
       ]);
