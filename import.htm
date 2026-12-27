@@ -18,6 +18,7 @@
         <a href="stats.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Statystyki</a>
         <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Symulacja</a>
         <a href="weight.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Waga</a>
+        <a href="cisnienie.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Ciśnienie</a>
         <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Raport</a>
         <a href="urine.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Mocz</a>
         <a href="edit.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Edycja</a>
@@ -59,6 +60,7 @@
         <select id="import-type" class="w-full md:w-auto px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100">
           <option value="patient_weight">Waga pacjenta</option>
           <option value="fluid_balance">Płyny i bilans</option>
+          <option value="blood_pressure">Ciśnienie krwi</option>
         </select>
         <label for="source-data" id="source-label" class="block text-sm font-medium text-slate-200">Dane do wklejenia</label>
         <textarea id="source-data" rows="10" spellcheck="false"
@@ -111,6 +113,7 @@
     };
 
     const COLLECTION_NAME = "weights";
+    const BLOOD_PRESSURE_COLLECTION_NAME = "blood_pressure";
     const MAX_BATCH_SIZE = 500;
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
@@ -179,6 +182,89 @@
         return null;
       }
       return recordedAt;
+    }
+
+    function parseBloodPressureDateTime(dateValue, timeValue) {
+      const monthNumbers = {
+        sty: 1, styczen: 1, stycznia: 1,
+        lut: 2, luty: 2, lutego: 2,
+        mar: 3, marzec: 3, marca: 3,
+        kwi: 4, kwiecien: 4, kwietnia: 4,
+        maj: 5, maja: 5,
+        cze: 6, czerwiec: 6, czerwca: 6,
+        lip: 7, lipiec: 7, lipca: 7,
+        sie: 8, sierpien: 8, sierpnia: 8,
+        wrz: 9, wrzesien: 9, wrzesnia: 9,
+        paz: 10, pazdziernik: 10, pazdziernika: 10,
+        pazdz: 10,
+        lis: 11, listopad: 11, listopada: 11,
+        gru: 12, grudzien: 12, grudnia: 12
+      };
+      const dateText = dateValue.trim().toLowerCase().replace(/ł/g, "l").replace(/ą/g, "a")
+        .replace(/ć/g, "c").replace(/ę/g, "e").replace(/ń/g, "n")
+        .replace(/ó/g, "o").replace(/ś/g, "s").replace(/[źż]/g, "z");
+      const dateMatch = dateText.match(/^(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})$/);
+      const timeMatch = timeValue.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (!dateMatch || !timeMatch) return null;
+
+      const [, dayText, monthText, yearText] = dateMatch;
+      const month = monthNumbers[monthText];
+      if (!month) return null;
+      const year = Number(yearText);
+      const day = Number(dayText);
+      const hour = Number(timeMatch[1]);
+      const minute = Number(timeMatch[2]);
+      const second = Number(timeMatch[3] ?? 0);
+      const recordedAt = new Date(year, month - 1, day, hour, minute, second);
+      if (recordedAt.getFullYear() !== year || recordedAt.getMonth() !== month - 1 ||
+          recordedAt.getDate() !== day || recordedAt.getHours() !== hour ||
+          recordedAt.getMinutes() !== minute || recordedAt.getSeconds() !== second) {
+        return null;
+      }
+      return recordedAt;
+    }
+
+    function parseBloodPressureLine(line) {
+      if (!line.includes("\t")) {
+        return { error: "Ciśnienie wymaga kolumn oddzielonych tabulatorami; wklej dane bezpośrednio z arkusza." };
+      }
+      const cells = line.split("\t").map(cell => cell.trim());
+      if (cells.length !== 17) {
+        return { error: `Ciśnienie wymaga 17 kolumn (data, godzina i 15 pól); otrzymano ${cells.length}.` };
+      }
+
+      const recordedAt = parseBloodPressureDateTime(cells[0].replace(/^\uFEFF/, ""), cells[1]);
+      if (!recordedAt) return { error: "Nieprawidłowa data lub godzina; oczekiwano np. 24 lis 2026 i 18:01." };
+      const systolicMmhg = parseNumber(cells[2]);
+      const diastolicMmhg = parseNumber(cells[3]);
+      const pulseBpm = parseNumber(cells[4]);
+      if (![systolicMmhg, diastolicMmhg, pulseBpm].every(value =>
+        value !== null && Number.isInteger(value) && value > 0
+      )) {
+        return { error: "Ciśnienie skurczowe, rozkurczowe i tętno muszą być dodatnimi liczbami całkowitymi." };
+      }
+
+      const optionalText = value => value && value !== "-" ? value : null;
+      return {
+        row: {
+          recordedAt,
+          systolicMmhg,
+          diastolicMmhg,
+          pulseBpm,
+          symptoms: optionalText(cells[5]),
+          foodIntake: optionalText(cells[6]),
+          truRead: optionalText(cells[7]),
+          irregularHeartbeatDetected: optionalText(cells[8]),
+          bodyMovement: optionalText(cells[9]),
+          cuffInstruction: optionalText(cells[10]),
+          positionIndicator: optionalText(cells[11]),
+          measurementMode: optionalText(cells[12]),
+          errorNumber: optionalText(cells[13]),
+          possibleAfib: optionalText(cells[14]),
+          device: optionalText(cells[15]),
+          notes: optionalText(cells[16])
+        }
+      };
     }
 
     function parseWeightLine(line) {
@@ -395,6 +481,27 @@
           recorded_at: Timestamp.fromDate(row.recordedAt)
         }];
       }
+      if (importType.value === "blood_pressure") {
+        return [{
+          event_type: "blood_pressure",
+          systolic_mmhg: row.systolicMmhg,
+          diastolic_mmhg: row.diastolicMmhg,
+          pulse_bpm: row.pulseBpm,
+          symptoms: row.symptoms,
+          food_intake: row.foodIntake,
+          tru_read: row.truRead,
+          irregular_heartbeat_detected: row.irregularHeartbeatDetected,
+          body_movement: row.bodyMovement,
+          cuff_instruction: row.cuffInstruction,
+          position_indicator: row.positionIndicator,
+          measurement_mode: row.measurementMode,
+          error_number: row.errorNumber,
+          possible_afib: row.possibleAfib,
+          device: row.device,
+          notes: row.notes,
+          recorded_at: Timestamp.fromDate(row.recordedAt)
+        }];
+      }
       const recordedAt = Timestamp.fromDate(row.recordedAt);
       const records = [{
         event_type: "fluid_balance",
@@ -441,6 +548,26 @@
             <td class="py-3 px-4 text-emerald-300 font-mono">${row.correctedWeightKg.toFixed(1)} kg</td>
           </tr>
         `).join("");
+      } else if (importType.value === "blood_pressure") {
+        previewHead.innerHTML = `
+          <th class="py-3 px-4">Data i godzina</th>
+          <th class="py-3 px-4">Skurczowe</th>
+          <th class="py-3 px-4">Rozkurczowe</th>
+          <th class="py-3 px-4">Tętno</th>
+          <th class="py-3 px-4">Urządzenie</th>
+          <th class="py-3 px-4">Notatki</th>
+        `;
+        previewDescription.textContent = `Zapis do osobnej kolekcji ${BLOOD_PRESSURE_COLLECTION_NAME}; pozostałe kolumny zostaną zachowane jako metadane.`;
+        previewTbody.innerHTML = preparedRecords.map(row => `
+          <tr>
+            <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatLocalDate(row.recordedAt)}</td>
+            <td class="py-3 px-4 text-slate-200 font-mono">${row.systolicMmhg} mmHg</td>
+            <td class="py-3 px-4 text-slate-200 font-mono">${row.diastolicMmhg} mmHg</td>
+            <td class="py-3 px-4 text-slate-200 font-mono">${row.pulseBpm}</td>
+            <td class="py-3 px-4 text-slate-200">${escapeHtml(row.device ?? "—")}</td>
+            <td class="py-3 px-4 text-slate-200">${escapeHtml(row.notes ?? "—")}</td>
+          </tr>
+        `).join("");
       } else {
         previewHead.innerHTML = `
           <th class="py-3 px-4">Data i godzina</th>
@@ -475,9 +602,15 @@
       const lines = sourceData.value.split(/\r?\n/);
 
       lines.forEach((sourceLine, index) => {
-        const line = sourceLine.trim();
-        if (!line || /^data\s+i\s+godzina\b/i.test(line)) return;
-        const result = importType.value === "patient_weight" ? parseWeightLine(line) : parseFluidLine(line);
+        const line = importType.value === "blood_pressure" ? sourceLine : sourceLine.trim();
+        const headerLine = line.trimStart().replace(/^\uFEFF/, "");
+        if (!line.trim() || /^data\s+i\s+godzina\b/i.test(headerLine) ||
+            /^data[\t ]+godzina\b/i.test(headerLine)) return;
+        const result = importType.value === "patient_weight"
+          ? parseWeightLine(line)
+          : importType.value === "blood_pressure"
+            ? parseBloodPressureLine(line)
+            : parseFluidLine(line);
         if (result.error) {
           hasParseErrors = true;
           invalidRows.push({ line: index + 1, text: line, error: result.error });
@@ -490,13 +623,14 @@
       const errorRows = invalidRows.map(row => `
         <tr>
           <td class="py-3 px-4 text-rose-300">Wiersz ${row.line}: ${row.error}</td>
-          <td colspan="${importType.value === "patient_weight" ? 2 : 7}" class="py-3 px-4 text-xs text-slate-500 break-all">${escapeHtml(row.text)}</td>
+          <td colspan="${importType.value === "patient_weight" ? 2 : importType.value === "blood_pressure" ? 5 : 7}" class="py-3 px-4 text-xs text-slate-500 break-all">${escapeHtml(row.text)}</td>
         </tr>
       `);
       renderPreview();
       previewTbody.innerHTML += errorRows.join("");
       if (preparedRecords.length === 0 && invalidRows.length === 0) {
-        previewTbody.innerHTML = `<tr><td colspan="${importType.value === "patient_weight" ? 3 : 8}" class="py-6 text-center text-slate-500">Nie znaleziono wierszy do importu.</td></tr>`;
+        const columnCount = importType.value === "patient_weight" ? 3 : importType.value === "blood_pressure" ? 6 : 8;
+        previewTbody.innerHTML = `<tr><td colspan="${columnCount}" class="py-6 text-center text-slate-500">Nie znaleziono wierszy do importu.</td></tr>`;
       }
       jsonOutput.textContent = JSON.stringify(makeJsonRecords(preparedRecords), null, 2);
 
@@ -513,8 +647,12 @@
       } else if (firestoreRecordCount > MAX_BATCH_SIZE) {
         statusText.textContent = `Jednorazowy import może zawierać maksymalnie ${MAX_BATCH_SIZE} rekordów.`;
       } else {
-        statusText.textContent = `Gotowe: ${firestoreRecordCount} rekordów Firestore z ${preparedRecords.length} wierszy. Duplikaty czasu zostaną zaimportowane osobno.`;
+        statusText.textContent = `Gotowe: ${firestoreRecordCount} rekordów w kolekcji "${getTargetCollectionName()}" z ${preparedRecords.length} wierszy. Duplikaty czasu zostaną zaimportowane osobno.`;
       }
+    }
+
+    function getTargetCollectionName() {
+      return importType.value === "blood_pressure" ? BLOOD_PRESSURE_COLLECTION_NAME : COLLECTION_NAME;
     }
 
     prepareButton.addEventListener("click", preparePreview);
@@ -528,6 +666,11 @@
         formatDescription.textContent = "Wklej kolumny: data i godzina, waga (kg), waga skorygowana (kg).";
         formatNote.textContent = "Akceptowane są kolumny oddzielone tabulatorem lub spacjami oraz przecinek albo kropka dziesiętna. Godziny są interpretowane w lokalnej strefie czasowej przeglądarki. Do bazy trafi wyłącznie waga skorygowana i czas.";
         sourceData.placeholder = "data i godzina    waga (kg)    waga skorygowana (kg)\n2026-12-20 13:44:00    91,5    91,0";
+      } else if (importType.value === "blood_pressure") {
+        importHeading.textContent = "Import ciśnienia krwi";
+        formatDescription.textContent = "Wklej kolumny oddzielone tabulatorami: Data, Godzina, skurczowe, rozkurczowe, tętno, objawy, spożyto, TruRead, nieregularne bicie serca, ruch ciała, instrukcja mankietu, wskaźnik pozycji, tryb, numer błędu, AFib, urządzenie, notatki.";
+        formatNote.textContent = `Ciśnienie zapisuje się w osobnej kolekcji ${BLOOD_PRESSURE_COLLECTION_NAME}; data w formacie „24 lis 2026”. Wymagane są dodatnie, całkowite wartości skurczowego, rozkurczowego i tętna. Pozostałe kolumny są opcjonalnymi metadanymi.`;
+        sourceData.placeholder = "Data\tGodzina\tSkurczowe\tRozkurczowe\tTętno\tObjawy\tSpożyto\tTruRead\tNieregularne bicie\tRuch ciała\tInstrukcja mankietu\tWskaźnik pozycji\tTryb pomiaru\tNumer błędu\tMożliwe AFib\tUrządzenie\tNotatki\n24 lis 2026\t18:01\t144\t96\t80\t-\t-\t-\t\t\tNie\tOK\tZbyt wysoka\t\t\tNightView\t-";
       } else {
         importHeading.textContent = "Import płynów i bilansu";
         formatDescription.textContent = "Wklej kolumny: data i godzina, płyny (ml), typ płynu, mocz (ml), ciężar właściwy, UF (ml), typ UF, bilans (ml).";
@@ -547,7 +690,8 @@
     importButton.addEventListener("click", async () => {
       if (!auth.currentUser || !preparedRecords.length || hasParseErrors || isImporting) return;
       const firestoreRecords = preparedRecords.flatMap(toFirestoreRecords);
-      if (!window.confirm(`Zaimportować ${firestoreRecords.length} rekordów do kolekcji "${COLLECTION_NAME}"?`)) return;
+      const targetCollectionName = getTargetCollectionName();
+      if (!window.confirm(`Zaimportować ${firestoreRecords.length} rekordów do kolekcji "${targetCollectionName}"?`)) return;
 
       isImporting = true;
       importButton.disabled = true;
@@ -557,7 +701,7 @@
       statusText.textContent = "Zapisywanie rekordów w Firestore...";
       try {
         const batch = writeBatch(db);
-        const collectionRef = collection(db, COLLECTION_NAME);
+        const collectionRef = collection(db, getTargetCollectionName());
         firestoreRecords.forEach(record => {
           batch.set(doc(collectionRef), record);
         });
@@ -568,7 +712,7 @@
         previewSection.classList.add("hidden");
         previewTbody.replaceChildren();
         jsonOutput.textContent = "";
-        statusText.textContent = `Zaimportowano ${importedCount} rekordów.`;
+        statusText.textContent = `Zaimportowano ${importedCount} rekordów do kolekcji "${targetCollectionName}".`;
       } catch (error) {
         statusText.textContent = `Import nie powiódł się: ${error.message}`;
         importButton.disabled = !auth.currentUser || !preparedRecords.length || hasParseErrors ||
