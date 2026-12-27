@@ -266,14 +266,18 @@
 
     tbody tr:nth-child(even) { background: var(--zebra); }
 
-    col.col-date    { width: 8.5%; }
-    col.col-weight  { width: 7.5%; }
-    col.col-ex      { width: 13.5%; }
-    col.col-fluid   { width: 14%; }
-    col.col-summary { width: 16%; }
+    col.col-date    { width: 7%; }
+    col.col-weight  { width: 7%; }
+    col.col-delta   { width: 7%; }
+    col.col-ex      { width: 12%; }
+    col.col-fluid   { width: 10%; }
+    col.col-urine   { width: 8%; }
+    col.col-summary { width: 13%; }
 
     .cell-date { font-weight: 700; text-align: center; white-space: nowrap; }
     .cell-weight { text-align: center; font-weight: 600; white-space: nowrap; }
+    .cell-delta, .cell-urine { text-align: center; white-space: nowrap; }
+    .cell-delta { font-weight: 600; }
     .cell-ex { text-align: center; font-size: 11.5px; }
     .ex-vol { color: var(--muted); font-size: 11px; }
     .ex-uf { font-weight: 700; font-size: 12px; }
@@ -385,28 +389,32 @@
         <colgroup>
           <col class="col-date" />
           <col class="col-weight" />
+          <col class="col-delta" />
           <col class="col-ex" />
           <col class="col-ex" />
           <col class="col-ex" />
           <col class="col-ex" />
           <col class="col-fluid" />
+          <col class="col-urine" />
           <col class="col-summary" />
         </colgroup>
         <thead>
           <tr>
             <th>Dzień</th>
             <th>Waga pacjenta</th>
+            <th>Waga delta<small>vs poprzedni dzień</small></th>
             <th>Wymiana 1<small>Wlew / Drenaż / UF</small></th>
             <th>Wymiana 2<small>Wlew / Drenaż / UF</small></th>
             <th>Wymiana 3<small>Wlew / Drenaż / UF</small></th>
             <th>Wymiana 4<small>Wlew / Drenaż / UF</small></th>
             <th>Użyte płyny</th>
+            <th>Suma moczu<small>ml / dobę</small></th>
             <th>Suma parametrów wymiany<small>Wlew / Drenaż / UF / Śr. przepływ</small></th>
           </tr>
         </thead>
         <tbody id="report-tbody">
           <tr>
-            <td colspan="8" style="text-align:center; padding:16px;">Oczekiwanie na dane z Firestore...</td>
+            <td colspan="10" style="text-align:center; padding:16px;">Oczekiwanie na dane z Firestore...</td>
           </tr>
         </tbody>
       </table>
@@ -476,6 +484,12 @@
       return (n >= 0 ? "+" : "") + n + " ml";
     }
 
+    function getPreviousDateKey(dateKey) {
+      const date = new Date(`${dateKey}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() - 1);
+      return date.toISOString().slice(0, 10);
+    }
+
     function renderExchangeCell(ex) {
       if (!ex) return `<td class="cell-ex">—</td>`;
       const ufClass = ex.ufMl >= 0 ? "uf-pos" : "uf-neg";
@@ -514,9 +528,8 @@
           if (d.event_type === "patient_weight") {
             const wKg = Number(d.weight_kg ?? d.weight ?? 0);
             if (wKg > 0) {
-              const formatted = `${wKg.toFixed(1)} kg`;
-              patientWeightByDay.set(dateKey, formatted);
-              latestPatientWeight = formatted;
+              patientWeightByDay.set(dateKey, wKg);
+              latestPatientWeight = `${wKg.toFixed(1)} kg`;
             }
             return;
           }
@@ -529,8 +542,7 @@
               date: dateKey,
               patientWeight: DEFAULT_PATIENT_WEIGHT,
               exchanges: [],
-              urineMl: 0,
-              urineCount: 0
+              urineMl: 0
             });
           }
 
@@ -539,7 +551,6 @@
             const urineMl = Number(d.weight_g ?? Math.round(Number(d.weight_kg ?? d.weight ?? 0) * 1000));
             if (urineMl > 0) {
               dayMap.get(dateKey).urineMl += urineMl;
-              dayMap.get(dateKey).urineCount += 1;
             }
             return;
           }
@@ -570,7 +581,7 @@
         // Uzupełnienie wyświetlanej wagi pacjenta dla dni z pomiarami PD / moczu
         dayMap.forEach((day, dateKey) => {
           if (patientWeightByDay.has(dateKey)) {
-            day.patientWeight = patientWeightByDay.get(dateKey);
+            day.patientWeight = `${patientWeightByDay.get(dateKey).toFixed(1)} kg`;
           }
         });
         document.getElementById("header-patient-weight").textContent = latestPatientWeight || DEFAULT_PATIENT_WEIGHT;
@@ -579,7 +590,7 @@
         statusText.textContent = `Uwzględniono ${usedCount} pomiarów PD/moczu z ${snapshot.size} pobranych (${sortedDays.length} dni w raporcie)`;
 
         if (sortedDays.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:16px;">Brak zakończonych drenaży ani pomiarów moczu w kolekcji "${COLLECTION_NAME}".</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:16px;">Brak zakończonych drenaży ani pomiarów moczu w kolekcji "${COLLECTION_NAME}".</td></tr>`;
           return;
         }
 
@@ -598,23 +609,26 @@
           const avgFlow = flowCount > 0 ? Math.round(flowSum / flowCount) : 0;
           const ufClass = totalUf >= 0 ? "uf-pos" : "uf-neg";
           const fluidsText = list.length > 0 ? `${list.length} × ${DEFAULT_FLUID_LABEL}` : "—";
-          const urineLine = day.urineMl > 0
-            ? `<div class="sum-line"><span>Mocz (${day.urineCount}):</span><strong>+${day.urineMl} ml</strong></div>`
-            : "";
+          const currentWeight = patientWeightByDay.get(day.date);
+          const previousWeight = patientWeightByDay.get(getPreviousDateKey(day.date));
+          const weightDelta = currentWeight !== undefined && previousWeight !== undefined
+            ? `${currentWeight - previousWeight >= 0 ? "+" : ""}${(currentWeight - previousWeight).toFixed(1)} kg`
+            : "—";
 
           return `
             <tr>
               <td class="cell-date">${day.date}</td>
               <td class="cell-weight">${day.patientWeight}</td>
+              <td class="cell-delta">${weightDelta}</td>
               ${renderExchangeCell(list[0])}
               ${renderExchangeCell(list[1])}
               ${renderExchangeCell(list[2])}
               ${renderExchangeCell(list[3])}
               <td class="cell-fluid">${fluidsText}</td>
+              <td class="cell-urine">${day.urineMl} ml</td>
               <td class="cell-summary">
                 <div class="sum-line"><span>Wlew:</span><strong>${totalIn} ml</strong></div>
                 <div class="sum-line"><span>Drenaż:</span><strong>${totalOut} ml</strong></div>
-                ${urineLine}
                 <div class="sum-line"><span>UF dobowe:</span><strong class="${ufClass}">${formatSignedMl(totalUf)}</strong></div>
                 <div class="sum-line"><span>Śr. przepływ:</span><span>${avgFlow} g/min</span></div>
               </td>
@@ -623,7 +637,7 @@
         }).join("");
       }, (error) => {
         statusText.textContent = "Błąd Firestore: " + error.message;
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:16px; color:#b91c1c;">Błąd odczytu: ${error.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:16px; color:#b91c1c;">Błąd odczytu: ${error.message}</td></tr>`;
       });
     }
   </script>
