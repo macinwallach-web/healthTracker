@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PD Monitor — Wypite płyny</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white">PD Monitor</h1>
+        <p class="text-xs text-slate-400">Rejestr wypitych płynów</p>
+      </div>
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800 text-xs" aria-label="Nawigacja stron">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Panel</a>
+        <a href="stats.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Statystyki</a>
+        <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Symulacja</a>
+        <a href="weight.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Waga</a>
+        <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Raport</a>
+        <a href="urine.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Mocz</a>
+        <a href="fluids.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Płyny</a>
+        <a href="edit.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Edycja</a>
+        <a href="import.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Import</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 py-6">
+    <section id="login-section" class="max-w-md mx-auto mt-12 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+      <h2 class="text-xl font-semibold text-white mb-1">Dostęp do rejestru płynów</h2>
+      <p class="text-sm text-slate-400 mb-6">Zaloguj się kontem Firebase, aby zapisywać pomiary.</p>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="email-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Email</label>
+          <input type="email" id="email-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="pacjent@example.com" />
+        </div>
+        <div>
+          <label for="password-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Hasło</label>
+          <input type="password" id="password-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="••••••••" />
+        </div>
+        <p id="login-error" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">Zaloguj</button>
+      </form>
+    </section>
+
+    <section id="tracker-section" class="hidden space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-semibold text-white">Dodaj wypity płyn</h2>
+          <p class="text-sm text-slate-400 mt-1">Jedno kliknięcie zapisuje porcję z aktualnym czasem.</p>
+        </div>
+        <button id="logout-btn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Wyloguj</button>
+      </div>
+
+      <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button type="button" data-fluid="soup" class="fluid-button min-h-28 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 active:scale-[0.98] transition p-4 text-left">
+          <span class="block text-lg font-semibold text-white">Zupa</span>
+          <span class="block mt-2 text-2xl font-bold text-sky-300">300 ml</span>
+        </button>
+        <button type="button" data-fluid="glass" class="fluid-button min-h-28 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 active:scale-[0.98] transition p-4 text-left">
+          <span class="block text-lg font-semibold text-white">Szklanka</span>
+          <span class="block mt-2 text-2xl font-bold text-sky-300">270 ml</span>
+        </button>
+        <button type="button" data-fluid="mug" class="fluid-button min-h-28 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 active:scale-[0.98] transition p-4 text-left">
+          <span class="block text-lg font-semibold text-white">Duży kubek</span>
+          <span class="block mt-2 text-2xl font-bold text-sky-300">320 ml</span>
+        </button>
+        <button type="button" data-fluid="espresso" class="fluid-button min-h-28 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 active:scale-[0.98] transition p-4 text-left">
+          <span class="block text-lg font-semibold text-white">Espresso</span>
+          <span class="block mt-2 text-2xl font-bold text-sky-300">50 ml</span>
+        </button>
+      </section>
+
+      <p id="status-text" class="min-h-5 text-sm text-slate-400" role="status">Gotowe do zapisu.</p>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Dzisiejsze wpisy</h3>
+            <p class="text-xs text-slate-400 mt-1">Zapisane porcje płynów</p>
+          </div>
+          <p class="text-slate-300 text-sm">Suma: <strong id="today-total" class="text-sky-300 font-mono text-lg">0 ml</strong></p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-900/50">
+                <th class="py-3 px-4">Godzina</th>
+                <th class="py-3 px-4">Płyn</th>
+                <th class="py-3 px-4">Objętość</th>
+              </tr>
+            </thead>
+            <tbody id="today-tbody" class="divide-y divide-slate-800/70 text-sm">
+              <tr><td colspan="3" class="py-6 text-center text-slate-500">Ładowanie wpisów...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <p class="text-xs text-slate-500">Wpisy zapisywane są jako `fluid_balance`. Ta strona zlicza je w dziennym podsumowaniu; pozostałe statystyki nie agregują jeszcze tych wpisów.</p>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, addDoc, query, where, Timestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
+      authDomain: "healthtracker-b7c01.firebaseapp.com",
+      projectId: "healthtracker-b7c01",
+      storageBucket: "healthtracker-b7c01.firebasestorage.app",
+      messagingSenderId: "907017911490",
+      appId: "1:907017911490:web:0692513b3ac12491368f5b"
+    };
+
+    const COLLECTION_NAME = "weights";
+    const FLUIDS = {
+      soup: { label: "Zupa", intakeMl: 300 },
+      glass: { label: "Szklanka", intakeMl: 270 },
+      mug: { label: "Duży kubek", intakeMl: 320 },
+      espresso: { label: "Espresso", intakeMl: 50 }
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const loginSection = document.getElementById("login-section");
+    const trackerSection = document.getElementById("tracker-section");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const statusText = document.getElementById("status-text");
+    const todayTotal = document.getElementById("today-total");
+    const todayTbody = document.getElementById("today-tbody");
+    const fluidButtons = Array.from(document.querySelectorAll(".fluid-button"));
+    let unsubscribeSnapshot = null;
+    let isSaving = false;
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    function listenForToday() {
+      if (unsubscribeSnapshot) unsubscribeSnapshot();
+
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 1);
+      const q = query(
+        collection(db, COLLECTION_NAME),
+        where("recorded_at", ">=", Timestamp.fromDate(start)),
+        where("recorded_at", "<", Timestamp.fromDate(end))
+      );
+
+      unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
+        const entries = snapshot.docs
+          .map(document => {
+            const data = document.data();
+            const recordedAt = data.recorded_at?.toDate ? data.recorded_at.toDate() : null;
+            const intakeMl = Number(data.intake_ml);
+            if (data.event_type !== "fluid_balance" || !recordedAt || !Number.isFinite(intakeMl)) return null;
+            return { recordedAt, intakeMl, fluidType: data.fluid_type ?? "Płyn" };
+          })
+          .filter(entry => entry !== null)
+          .sort((a, b) => b.recordedAt - a.recordedAt);
+
+        const total = entries.reduce((sum, entry) => sum + entry.intakeMl, 0);
+        todayTotal.textContent = `${new Intl.NumberFormat("pl-PL").format(total)} ml`;
+        todayTbody.innerHTML = entries.length
+          ? entries.map(entry => `
+            <tr>
+              <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${entry.recordedAt.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}</td>
+              <td class="py-3 px-4 text-slate-200">${escapeHtml(entry.fluidType)}</td>
+              <td class="py-3 px-4 text-sky-300 font-mono">${new Intl.NumberFormat("pl-PL").format(entry.intakeMl)} ml</td>
+            </tr>
+          `).join("")
+          : `<tr><td colspan="3" class="py-6 text-center text-slate-500">Brak wpisów na dziś.</td></tr>`;
+      }, (error) => {
+        statusText.textContent = `Błąd odczytu Firestore: ${error.message}`;
+        todayTbody.innerHTML = `<tr><td colspan="3" class="py-6 text-center text-rose-400">Nie udało się odczytać dzisiejszych wpisów.</td></tr>`;
+      });
+    }
+
+    async function addFluid(button) {
+      if (isSaving || !auth.currentUser) return;
+      const fluid = FLUIDS[button.dataset.fluid];
+      if (!fluid) return;
+
+      isSaving = true;
+      fluidButtons.forEach(item => { item.disabled = true; });
+      statusText.textContent = `Zapisywanie: ${fluid.label.toLocaleLowerCase("pl-PL")} (${fluid.intakeMl} ml)...`;
+      try {
+        await addDoc(collection(db, COLLECTION_NAME), {
+          event_type: "fluid_balance",
+          intake_ml: fluid.intakeMl,
+          fluid_type: fluid.label,
+          urine_ml: 0,
+          specific_gravity: null,
+          uf_ml: 0,
+          uf_type: null,
+          balance_ml: fluid.intakeMl,
+          recorded_at: Timestamp.now()
+        });
+        statusText.textContent = `Dodano: ${fluid.label.toLocaleLowerCase("pl-PL")} (${fluid.intakeMl} ml).`;
+      } catch (error) {
+        statusText.textContent = `Nie udało się zapisać płynu: ${error.message}`;
+      } finally {
+        isSaving = false;
+        fluidButtons.forEach(item => { item.disabled = false; });
+      }
+    }
+
+    fluidButtons.forEach(button => {
+      button.addEventListener("click", () => addFluid(button));
+    });
+
+    loginForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      loginError.classList.add("hidden");
+      const email = document.getElementById("email-input").value.trim();
+      const password = document.getElementById("password-input").value;
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (error) {
+        loginError.textContent = `Błąd logowania: ${error.message}`;
+        loginError.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        loginSection.classList.add("hidden");
+        trackerSection.classList.remove("hidden");
+        listenForToday();
+      } else {
+        loginSection.classList.remove("hidden");
+        trackerSection.classList.add("hidden");
+        if (unsubscribeSnapshot) unsubscribeSnapshot();
+        unsubscribeSnapshot = null;
+      }
+    });
+  </script>
+</body>
+</html>

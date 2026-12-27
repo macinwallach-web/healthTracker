@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PD Monitor — Import danych</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white">PD Monitor</h1>
+        <p class="text-xs text-slate-400">Import danych pacjenta</p>
+      </div>
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800 text-xs" aria-label="Nawigacja stron">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Panel</a>
+        <a href="stats.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Statystyki</a>
+        <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Symulacja</a>
+        <a href="weight.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Waga</a>
+        <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Raport</a>
+        <a href="urine.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Mocz</a>
+        <a href="edit.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Edycja</a>
+        <a href="import.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Import</a>
+        <a href="fluids.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Płyny</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 py-6 space-y-6">
+    <section id="login-section" class="max-w-md mx-auto mt-12 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+      <h2 class="text-xl font-semibold text-white mb-1">Logowanie do Firebase</h2>
+      <p class="text-sm text-slate-400 mb-6">Zaloguj się kontem uprawnionym do zapisu w kolekcji weights.</p>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="email-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Email</label>
+          <input type="email" id="email-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="pacjent@example.com" />
+        </div>
+        <div>
+          <label for="password-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Hasło</label>
+          <input type="password" id="password-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="••••••••" />
+        </div>
+        <p id="login-error" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">Zaloguj</button>
+      </form>
+    </section>
+
+    <section id="import-section" class="hidden space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 id="import-heading" class="text-xl font-semibold text-white">Import danych</h2>
+          <p id="format-description" class="text-sm text-slate-400 mt-1"></p>
+        </div>
+        <button id="logout-btn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Wyloguj</button>
+      </div>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+        <label for="import-type" class="block text-sm font-medium text-slate-200">Rodzaj importu</label>
+        <select id="import-type" class="w-full md:w-auto px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100">
+          <option value="patient_weight">Waga pacjenta</option>
+          <option value="fluid_balance">Płyny i bilans</option>
+        </select>
+        <label for="source-data" id="source-label" class="block text-sm font-medium text-slate-200">Dane do wklejenia</label>
+        <textarea id="source-data" rows="10" spellcheck="false"
+          class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 font-mono text-sm focus:outline-none focus:border-sky-500"
+          placeholder=""></textarea>
+        <p id="format-note" class="text-xs text-slate-500"></p>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="prepare-btn" class="px-4 py-2 text-sm font-medium rounded-lg bg-slate-700 hover:bg-slate-600 text-white">Przygotuj podgląd JSON</button>
+          <button type="button" id="import-btn" disabled class="px-4 py-2 text-sm font-medium rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40 disabled:cursor-not-allowed text-white">Importuj do Firestore</button>
+        </div>
+        <p id="status-text" class="text-sm text-slate-400" role="status">Zalogowano. Wklej dane i przygotuj podgląd.</p>
+      </section>
+
+      <section id="preview-section" class="hidden space-y-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-800">
+            <h3 class="text-sm font-semibold text-white">Podgląd importu</h3>
+            <p id="preview-description" class="text-xs text-slate-400 mt-1"></p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr id="preview-head" class="border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-900/50"></tr>
+              </thead>
+              <tbody id="preview-tbody" class="divide-y divide-slate-800/70 text-sm"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+          <h3 class="text-sm font-semibold text-white mb-3">JSON przygotowany do importu</h3>
+          <pre id="json-output" class="max-h-96 overflow-auto rounded-lg bg-slate-950 border border-slate-800 p-4 text-xs text-emerald-300"></pre>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, doc, writeBatch, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
+      authDomain: "healthtracker-b7c01.firebaseapp.com",
+      projectId: "healthtracker-b7c01",
+      storageBucket: "healthtracker-b7c01.firebasestorage.app",
+      messagingSenderId: "907017911490",
+      appId: "1:907017911490:web:0692513b3ac12491368f5b"
+    };
+
+    const COLLECTION_NAME = "weights";
+    const MAX_BATCH_SIZE = 500;
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const loginSection = document.getElementById("login-section");
+    const importSection = document.getElementById("import-section");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const sourceData = document.getElementById("source-data");
+    const importType = document.getElementById("import-type");
+    const importHeading = document.getElementById("import-heading");
+    const formatDescription = document.getElementById("format-description");
+    const formatNote = document.getElementById("format-note");
+    const previewDescription = document.getElementById("preview-description");
+    const previewHead = document.getElementById("preview-head");
+    const prepareButton = document.getElementById("prepare-btn");
+    const importButton = document.getElementById("import-btn");
+    const statusText = document.getElementById("status-text");
+    const previewSection = document.getElementById("preview-section");
+    const previewTbody = document.getElementById("preview-tbody");
+    const jsonOutput = document.getElementById("json-output");
+    let preparedRecords = [];
+    let hasParseErrors = false;
+    let isImporting = false;
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    function parseNumber(value, allowNegative = false) {
+      const sign = allowNegative ? "[+-]?" : "";
+      if (!new RegExp(`^${sign}\\d+(?:[.,]\\d+)?$`).test(value)) return null;
+      const number = Number(value.replace(",", "."));
+      return Number.isFinite(number) ? number : null;
+    }
+
+    function parsePositiveWeight(value) {
+      const weight = parseNumber(value);
+      return weight !== null && weight > 0 ? weight : null;
+    }
+
+    function parseDateTime(value) {
+      const match = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})[ T]+(\d{2}):(\d{2})(?::(\d{2}))?$/);
+      if (!match) return null;
+      const [, yearText, monthText, dayText, hourText, minuteText, secondText] = match;
+      const year = Number(yearText);
+      const month = Number(monthText);
+      const day = Number(dayText);
+      const hour = Number(hourText);
+      const minute = Number(minuteText);
+      const second = Number(secondText ?? 0);
+      const recordedAt = new Date(year, month - 1, day, hour, minute, second);
+      if (recordedAt.getFullYear() !== year || recordedAt.getMonth() !== month - 1 ||
+          recordedAt.getDate() !== day || recordedAt.getHours() !== hour ||
+          recordedAt.getMinutes() !== minute || recordedAt.getSeconds() !== second) {
+        return null;
+      }
+      return recordedAt;
+    }
+
+    function parseWeightLine(line) {
+      let cells;
+      if (line.includes("\t")) {
+        cells = line.split("\t").map(cell => cell.trim());
+        if (cells.length === 4) {
+          cells = [`${cells[0]} ${cells[1]}`, ...cells.slice(2)];
+        }
+        if (cells.length !== 3) return { error: "Waga wymaga 3 kolumn: data i godzina, waga, waga skorygowana." };
+      } else {
+        const match = line.match(/^(\d{4}-\d{2}-\d{2}[ T]+\d{2}:\d{2}(?::\d{2})?)[ \t]+(\d+(?:[.,]\d+)?)[ \t]+(\d+(?:[.,]\d+)?)$/);
+        if (!match) return { error: "Nieprawidłowy format wiersza wagi." };
+        cells = [match[1], match[2], match[3]];
+      }
+
+      const recordedAt = parseDateTime(cells[0]);
+      if (!recordedAt) return { error: "Nieprawidłowa data lub godzina." };
+      const rawWeightKg = parsePositiveWeight(cells[1]);
+      const correctedWeightKg = parsePositiveWeight(cells[2]);
+      if (rawWeightKg === null || correctedWeightKg === null) {
+        return { error: "Obie wagi muszą być dodatnimi liczbami." };
+      }
+      return { row: { recordedAt, rawWeightKg, correctedWeightKg } };
+    }
+
+    function parseFluidCells(cells) {
+      const recordedAt = parseDateTime(cells[0]);
+      if (!recordedAt) return { error: "Nieprawidłowa data lub godzina." };
+
+      const intakeMl = parseNumber(cells[1]);
+      const urineMl = parseNumber(cells[3]);
+      const ufMl = parseNumber(cells[5], true);
+      const balanceMl = parseNumber(cells[7], true);
+      const specificGravity = cells[4] === "" ? null : parseNumber(cells[4]);
+      if (intakeMl === null || urineMl === null || ufMl === null || balanceMl === null ||
+          (cells[4] !== "" && specificGravity === null)) {
+        return { error: "Objętości i ciężar właściwy muszą być liczbami; puste jest dozwolone tylko dla pól opcjonalnych." };
+      }
+
+      return {
+        row: {
+          recordedAt,
+          intakeMl,
+          fluidType: cells[2] || null,
+          urineMl,
+          specificGravity,
+          ufMl,
+          ufType: cells[6] || null,
+          balanceMl
+        }
+      };
+    }
+
+    function parseFluidLine(line) {
+      if (line.includes("\t")) {
+        let cells = line.split("\t").map(cell => cell.trim());
+        if (cells.length === 9) {
+          cells = [`${cells[0]} ${cells[1]}`, ...cells.slice(2)];
+        }
+        if (cells.length !== 8) {
+          return { error: "Płyny wymagają 8 kolumn; najlepiej wklej dane bezpośrednio z arkusza." };
+        }
+        return parseFluidCells(cells);
+      }
+
+      const match = line.match(/^(\d{4}-\d{2}-\d{2}[ T]+\d{2}:\d{2}(?::\d{2})?)[ \t]{2,}(\d+(?:[.,]\d+)?)[ \t]{2,}(.+?)[ \t]{2,}(\d+(?:[.,]\d+)?)(.*)$/);
+      if (!match) {
+        return { error: "Nieprawidłowy format wiersza płynów; przy pustych komórkach wklej wiersz tabulatorami." };
+      }
+
+      const [, dateTime, intakeText, fluidType, urineText, tailText] = match;
+      const tail = tailText.trim();
+      const tailCells = tail ? tail.split(/[ \t]{2,}/).map(cell => cell.trim()).filter(Boolean) : [];
+      let specificGravity = null;
+      let ufType = null;
+      let ufText;
+      let balanceText;
+
+      if (tailCells.length === 2) {
+        [ufText, balanceText] = tailCells;
+      } else if (tailCells.length === 3) {
+        if (/^\d+[.,]\d{2,3}$/.test(tailCells[0])) {
+          [specificGravity, ufText, balanceText] = tailCells;
+          specificGravity = parseNumber(specificGravity);
+        } else if (parseNumber(tailCells[1], true) === null) {
+          [ufText, ufType, balanceText] = tailCells;
+        } else {
+          return { error: "Nie można rozpoznać pustych kolumn; wklej dane tabulatorami." };
+        }
+      } else if (tailCells.length === 4 && /^\d+[.,]\d{2,3}$/.test(tailCells[0])) {
+        [specificGravity, ufText, ufType, balanceText] = tailCells;
+        specificGravity = parseNumber(specificGravity);
+      } else {
+        return { error: "Nie można rozpoznać kolumn po moczu; wklej dane tabulatorami." };
+      }
+
+      return parseFluidCells([
+        dateTime,
+        intakeText,
+        fluidType.trim(),
+        urineText,
+        specificGravity === null ? "" : String(specificGravity),
+        ufText,
+        ufType ?? "",
+        balanceText
+      ]);
+    }
+
+    function formatLocalDate(date) {
+      return date.toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "medium" });
+    }
+
+    function toFirestoreData(row) {
+      if (importType.value === "patient_weight") {
+        return {
+          event_type: "patient_weight",
+          weight_kg: row.correctedWeightKg,
+          recorded_at: Timestamp.fromDate(row.recordedAt)
+        };
+      }
+      return {
+        event_type: "fluid_balance",
+        intake_ml: row.intakeMl,
+        fluid_type: row.fluidType,
+        urine_ml: row.urineMl,
+        specific_gravity: row.specificGravity,
+        uf_ml: row.ufMl,
+        uf_type: row.ufType,
+        balance_ml: row.balanceMl,
+        recorded_at: Timestamp.fromDate(row.recordedAt)
+      };
+    }
+
+    function makeJsonRecords(rows) {
+      return rows.map(row => {
+        const data = toFirestoreData(row);
+        return {
+          ...data,
+          recorded_at: row.recordedAt.toISOString()
+        };
+      });
+    }
+
+    function renderPreview() {
+      if (importType.value === "patient_weight") {
+        previewHead.innerHTML = `
+          <th class="py-3 px-4">Data i godzina</th>
+          <th class="py-3 px-4">Waga (pomijana)</th>
+          <th class="py-3 px-4">Waga skorygowana — importowana</th>
+        `;
+        previewDescription.textContent = "Kolumna „waga” jest pomijana; waga skorygowana zostanie zapisana jako weight_kg.";
+        previewTbody.innerHTML = preparedRecords.map(row => `
+          <tr>
+            <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatLocalDate(row.recordedAt)}</td>
+            <td class="py-3 px-4 text-slate-500">${row.rawWeightKg.toFixed(1)} kg (pominięta)</td>
+            <td class="py-3 px-4 text-emerald-300 font-mono">${row.correctedWeightKg.toFixed(1)} kg</td>
+          </tr>
+        `).join("");
+      } else {
+        previewHead.innerHTML = `
+          <th class="py-3 px-4">Data i godzina</th>
+          <th class="py-3 px-4">Płyn</th>
+          <th class="py-3 px-4">Typ płynu</th>
+          <th class="py-3 px-4">Mocz (ml)</th>
+          <th class="py-3 px-4">Ciężar właściwy</th>
+          <th class="py-3 px-4">UF (ml)</th>
+          <th class="py-3 px-4">Typ UF</th>
+          <th class="py-3 px-4">Bilans (ml)</th>
+        `;
+        previewDescription.textContent = "Wszystkie podane kolumny zostaną zapisane jako rekord fluid_balance; puste pola opcjonalne jako null.";
+        previewTbody.innerHTML = preparedRecords.map(row => `
+          <tr>
+            <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatLocalDate(row.recordedAt)}</td>
+            <td class="py-3 px-4 text-slate-200">${row.intakeMl} ml</td>
+            <td class="py-3 px-4 text-slate-200">${escapeHtml(row.fluidType ?? "—")}</td>
+            <td class="py-3 px-4 text-slate-200">${row.urineMl}</td>
+            <td class="py-3 px-4 text-slate-200">${row.specificGravity ?? "—"}</td>
+            <td class="py-3 px-4 text-slate-200">${row.ufMl}</td>
+            <td class="py-3 px-4 text-slate-200">${escapeHtml(row.ufType ?? "—")}</td>
+            <td class="py-3 px-4 text-slate-200">${row.balanceMl}</td>
+          </tr>
+        `).join("");
+      }
+    }
+
+    function preparePreview() {
+      preparedRecords = [];
+      hasParseErrors = false;
+      const invalidRows = [];
+      const lines = sourceData.value.split(/\r?\n/);
+
+      lines.forEach((sourceLine, index) => {
+        const line = sourceLine.trim();
+        if (!line || /^data\s+i\s+godzina\b/i.test(line)) return;
+        const result = importType.value === "patient_weight" ? parseWeightLine(line) : parseFluidLine(line);
+        if (result.error) {
+          hasParseErrors = true;
+          invalidRows.push({ line: index + 1, text: line, error: result.error });
+        } else {
+          preparedRecords.push(result.row);
+        }
+      });
+
+      previewSection.classList.remove("hidden");
+      const errorRows = invalidRows.map(row => `
+        <tr>
+          <td class="py-3 px-4 text-rose-300">Wiersz ${row.line}: ${row.error}</td>
+          <td colspan="${importType.value === "patient_weight" ? 2 : 7}" class="py-3 px-4 text-xs text-slate-500 break-all">${escapeHtml(row.text)}</td>
+        </tr>
+      `);
+      renderPreview();
+      previewTbody.innerHTML += errorRows.join("");
+      if (preparedRecords.length === 0 && invalidRows.length === 0) {
+        previewTbody.innerHTML = `<tr><td colspan="${importType.value === "patient_weight" ? 3 : 8}" class="py-6 text-center text-slate-500">Nie znaleziono wierszy do importu.</td></tr>`;
+      }
+      jsonOutput.textContent = JSON.stringify(makeJsonRecords(preparedRecords), null, 2);
+
+      const withinLimit = preparedRecords.length > 0 && preparedRecords.length <= MAX_BATCH_SIZE;
+      importButton.disabled = !auth.currentUser || !withinLimit || hasParseErrors || isImporting;
+      if (invalidRows.length > 0) {
+        statusText.textContent = `Popraw błędne wiersze (${invalidRows.map(row => row.line).join(", ")}); import jest zablokowany.`;
+      } else if (preparedRecords.length === 0) {
+        statusText.textContent = "Nie znaleziono poprawnych rekordów.";
+      } else if (preparedRecords.length > MAX_BATCH_SIZE) {
+        statusText.textContent = `Jednorazowy import może zawierać maksymalnie ${MAX_BATCH_SIZE} rekordów.`;
+      } else {
+        statusText.textContent = `Gotowe: ${preparedRecords.length} rekordów. Duplikaty czasu zostaną zaimportowane osobno.`;
+      }
+    }
+
+    prepareButton.addEventListener("click", preparePreview);
+    importType.addEventListener("change", () => {
+      preparedRecords = [];
+      hasParseErrors = false;
+      importButton.disabled = true;
+      previewSection.classList.add("hidden");
+      if (importType.value === "patient_weight") {
+        importHeading.textContent = "Import wagi pacjenta";
+        formatDescription.textContent = "Wklej kolumny: data i godzina, waga (kg), waga skorygowana (kg).";
+        formatNote.textContent = "Akceptowane są kolumny oddzielone tabulatorem lub spacjami oraz przecinek albo kropka dziesiętna. Godziny są interpretowane w lokalnej strefie czasowej przeglądarki. Do bazy trafi wyłącznie waga skorygowana i czas.";
+        sourceData.placeholder = "data i godzina    waga (kg)    waga skorygowana (kg)\n2026-12-20 13:44:00    91,5    91,0";
+      } else {
+        importHeading.textContent = "Import płynów i bilansu";
+        formatDescription.textContent = "Wklej kolumny: data i godzina, płyny (ml), typ płynu, mocz (ml), ciężar właściwy, UF (ml), typ UF, bilans (ml).";
+        formatNote.textContent = "Najlepiej wklej dane z arkusza (tabulatory zachowują puste komórki). Godziny są interpretowane w lokalnej strefie czasowej. Wiersze typu fluid_balance nie są obecnie uwzględniane w istniejących statystykach PD/moczu.";
+        sourceData.placeholder = "data i godzina    płyny (ml)    typ płynu    mocz (ml)    ciężar właściwy    UF (ml)    typ UF    bilans (ml)\n2026-12-20 07:11    260    woda (szklanka)    0        0        260";
+      }
+      statusText.textContent = "Tryb importu zmieniony. Przygotuj podgląd ponownie.";
+    });
+
+    sourceData.addEventListener("input", () => {
+      preparedRecords = [];
+      importButton.disabled = true;
+      previewSection.classList.add("hidden");
+      statusText.textContent = "Dane zmienione — ponownie przygotuj podgląd przed importem.";
+    });
+
+    importButton.addEventListener("click", async () => {
+      if (!auth.currentUser || !preparedRecords.length || hasParseErrors || isImporting) return;
+      if (!window.confirm(`Zaimportować ${preparedRecords.length} rekordów do kolekcji "${COLLECTION_NAME}"?`)) return;
+
+      isImporting = true;
+      importButton.disabled = true;
+      prepareButton.disabled = true;
+      importType.disabled = true;
+      sourceData.disabled = true;
+      statusText.textContent = "Zapisywanie rekordów w Firestore...";
+      try {
+        const batch = writeBatch(db);
+        const collectionRef = collection(db, COLLECTION_NAME);
+        preparedRecords.forEach(row => {
+          batch.set(doc(collectionRef), toFirestoreData(row));
+        });
+        await batch.commit();
+        const importedCount = preparedRecords.length;
+        sourceData.value = "";
+        preparedRecords = [];
+        previewSection.classList.add("hidden");
+        previewTbody.replaceChildren();
+        jsonOutput.textContent = "";
+        statusText.textContent = `Zaimportowano ${importedCount} rekordów.`;
+      } catch (error) {
+        statusText.textContent = `Import nie powiódł się: ${error.message}`;
+        importButton.disabled = !auth.currentUser || !preparedRecords.length || hasParseErrors;
+      } finally {
+        isImporting = false;
+        prepareButton.disabled = false;
+        importType.disabled = false;
+        sourceData.disabled = false;
+      }
+    });
+
+    loginForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      loginError.classList.add("hidden");
+      const email = document.getElementById("email-input").value.trim();
+      const password = document.getElementById("password-input").value;
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (error) {
+        loginError.textContent = `Błąd logowania: ${error.message}`;
+        loginError.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        loginSection.classList.add("hidden");
+        importSection.classList.remove("hidden");
+        importType.dispatchEvent(new Event("change"));
+      } else {
+        loginSection.classList.remove("hidden");
+        importSection.classList.add("hidden");
+        preparedRecords = [];
+        hasParseErrors = false;
+        sourceData.value = "";
+        previewSection.classList.add("hidden");
+        previewTbody.replaceChildren();
+        jsonOutput.textContent = "";
+        importButton.disabled = true;
+      }
+    });
+  </script>
+</body>
+</html>
