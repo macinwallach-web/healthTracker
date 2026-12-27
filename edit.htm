@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PD Monitor — Edycja rekordów</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
   <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
@@ -178,7 +179,7 @@
       recordsTbody.innerHTML = sorted.length
         ? sorted.map(([id, data]) => {
           const date = getRecordDate(data);
-          const dateText = date ? date.toLocaleString("pl-PL") : "Brak daty";
+          const dateText = date ? date.toLocaleString(window.healthTrackerI18n.locale) : "Brak daty";
           return `
             <tr>
               <td class="py-3 px-4 whitespace-nowrap text-slate-300">${escapeHtml(dateText)}</td>
@@ -331,7 +332,7 @@
       }
 
       if (button.dataset.action === "delete") {
-        if (!window.confirm(`Usunąć bezpowrotnie rekord ${id}?`)) return;
+        if (!window.confirm(window.healthTrackerI18n.translate(`Usunąć bezpowrotnie rekord ${id}?`))) return;
         button.disabled = true;
         try {
           await deleteDoc(doc(db, COLLECTION_NAME, id));

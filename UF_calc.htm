@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PD Monitor — Bilans UF</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
   <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
@@ -317,14 +318,14 @@
         const last = periodWeightEntries[periodWeightEntries.length - 1];
         const deltaKg = last.weightKg - first.weightKg;
         weightDeltaElement.textContent = `${formatSigned(deltaKg, " kg")} / ${formatSigned(Math.round(deltaKg * 1000), " ml eq.")}`;
-        weightDetailElement.textContent = `${first.recordedAt.toLocaleString("pl-PL")} → ${last.recordedAt.toLocaleString("pl-PL")} (${periodWeightEntries.length} pomiary).`;
+        weightDetailElement.textContent = `${first.recordedAt.toLocaleString(window.healthTrackerI18n.locale)} → ${last.recordedAt.toLocaleString(window.healthTrackerI18n.locale)} (${periodWeightEntries.length} pomiary).`;
       } else {
         weightDeltaElement.textContent = "Za mało pomiarów";
         weightDetailElement.textContent = "Do porównania potrzeba co najmniej dwóch pomiarów masy pacjenta w wybranym okresie.";
       }
       updateWeightComparisons();
 
-      statusText.textContent = `Okres ${start.toLocaleString("pl-PL")} – ${end.toLocaleString("pl-PL")}; bilans obliczono z ${entries.length} zapisów.`;
+      statusText.textContent = `Okres ${start.toLocaleString(window.healthTrackerI18n.locale)} – ${end.toLocaleString(window.healthTrackerI18n.locale)}; bilans obliczono z ${entries.length} zapisów.`;
     }
 
     function renderPressure(snapshot) {
@@ -361,7 +362,7 @@
       const systolicDelta = last.systolic - average(recent.map(record => record.systolic));
       const diastolicDelta = last.diastolic - average(recent.map(record => record.diastolic));
       lastElement.textContent = `${last.systolic}/${last.diastolic} mmHg · puls ${last.pulse}`;
-      timeElement.textContent = last.recordedAt.toLocaleString("pl-PL");
+      timeElement.textContent = last.recordedAt.toLocaleString(window.healthTrackerI18n.locale);
       deltaElement.textContent = `Od średniej 7 dni: ${formatSigned(systolicDelta)} / ${formatSigned(diastolicDelta)} mmHg (skurczowe / rozkurczowe).`;
       windowElement.textContent = `Średnia z ${recent.length} pomiarów w 7 dniach kończących się ostatnim odczytem.`;
     }

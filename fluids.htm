@@ -6,6 +6,7 @@
   <title>PD Monitor — Wypite płyny</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
   <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
@@ -278,7 +279,7 @@
         ...dayFluids.map(sample => ({ ...sample, type: "fluid" })),
         ...dayUrine.map(sample => ({ ...sample, type: "urine" }))
       ].sort((a, b) => a.recordedAt - b.recordedAt);
-      const dayLabels = dayEvents.map(sample => sample.recordedAt.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }));
+      const dayLabels = dayEvents.map(sample => sample.recordedAt.toLocaleTimeString(window.healthTrackerI18n.locale, { hour: "2-digit", minute: "2-digit" }));
       dayChart = updateChart(dayChart, "day-chart", dayLabels, [
         {
           label: "Płyny (ml)",
@@ -294,7 +295,7 @@
         }
       ]);
 
-      const weekLabels = weekDays.map(day => parseDateKey(day).toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }));
+      const weekLabels = weekDays.map(day => parseDateKey(day).toLocaleDateString(window.healthTrackerI18n.locale, { day: "2-digit", month: "2-digit" }));
       weekChart = updateChart(weekChart, "week-chart", weekLabels, [
         {
           label: "Płyny (ml)",
@@ -341,7 +342,7 @@
         todayTbody.innerHTML = entries.length
           ? entries.map(entry => `
             <tr>
-              <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${entry.recordedAt.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}</td>
+              <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${entry.recordedAt.toLocaleTimeString(window.healthTrackerI18n.locale, { hour: "2-digit", minute: "2-digit" })}</td>
               <td class="py-3 px-4 text-slate-200">${escapeHtml(entry.fluidType)}</td>
               <td class="py-3 px-4 text-sky-300 font-mono">${new Intl.NumberFormat("pl-PL").format(entry.intakeMl)} ml</td>
             </tr>
@@ -383,7 +384,8 @@
 
       isSaving = true;
       fluidButtons.forEach(item => { item.disabled = true; });
-      statusText.textContent = `Zapisywanie: ${fluid.label.toLocaleLowerCase("pl-PL")} (${fluid.intakeMl} ml)...`;
+      const localizedFluidLabel = window.healthTrackerI18n.translate(fluid.label).toLocaleLowerCase(window.healthTrackerI18n.locale);
+      statusText.textContent = `Zapisywanie: ${localizedFluidLabel} (${fluid.intakeMl} ml)...`;
       try {
         await addDoc(collection(db, COLLECTION_NAME), {
           event_type: "fluid_balance",
@@ -396,7 +398,7 @@
           balance_ml: fluid.intakeMl,
           recorded_at: Timestamp.now()
         });
-        statusText.textContent = `Dodano: ${fluid.label.toLocaleLowerCase("pl-PL")} (${fluid.intakeMl} ml).`;
+        statusText.textContent = `Dodano: ${localizedFluidLabel} (${fluid.intakeMl} ml).`;
       } catch (error) {
         statusText.textContent = `Nie udało się zapisać płynu: ${error.message}`;
       } finally {

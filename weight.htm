@@ -6,6 +6,7 @@
   <title>PD Monitor — Waga Pacjenta</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
 
@@ -353,7 +354,7 @@
       const sunday = new Date(monday);
       sunday.setDate(monday.getDate() + 6);
 
-      const fmt = (dt) => dt.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" });
+      const fmt = (dt) => dt.toLocaleDateString(window.healthTrackerI18n.locale, { day: "2-digit", month: "2-digit" });
       return {
         key: `${year}-W${String(weekNo).padStart(2, "0")}`,
         label: `Tydz. ${weekNo} (${fmt(monday)}–${fmt(sunday)})`,
@@ -467,14 +468,14 @@
     // --- Formatowanie ---
     function formatDateTime(dateObj) {
       if (!dateObj) return "Brak czasu";
-      return dateObj.toLocaleString("pl-PL", {
+      return dateObj.toLocaleString(window.healthTrackerI18n.locale, {
         day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"
       });
     }
 
     function formatShortDate(dateObj) {
       if (!dateObj) return "—";
-      return dateObj.toLocaleString("pl-PL", {
+      return dateObj.toLocaleString(window.healthTrackerI18n.locale, {
         day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
       });
     }

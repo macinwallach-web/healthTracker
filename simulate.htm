@@ -6,6 +6,7 @@
   <title>PD Monitor — Dziennik Dializy Otrzewnowej</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
 
@@ -360,7 +361,7 @@
     }
 
     document.getElementById("seed-demo-btn").addEventListener("click", async () => {
-      if (!confirm("Wygenerować statystyczne pomiary z ostatnich 30 dni (4 wymiany manualne/dobę, pacjent 85 kg, UF ~1000 ml/d)?")) {
+      if (!confirm(window.healthTrackerI18n.translate("Wygenerować statystyczne pomiary z ostatnich 30 dni (4 wymiany manualne/dobę, pacjent 85 kg, UF ~1000 ml/d)?"))) {
         return;
       }
 
@@ -455,7 +456,7 @@
     });
 
     document.getElementById("clear-demo-btn").addEventListener("click", async () => {
-      if (!confirm("Usunąć wszystkie wygenerowane dane symulacyjne (prawdziwe pomiary z M5Stack pozostaną nietknięte)?")) {
+      if (!confirm(window.healthTrackerI18n.translate("Usunąć wszystkie wygenerowane dane symulacyjne (prawdziwe pomiary z M5Stack pozostaną nietknięte)?"))) {
         return;
       }
       simBanner.classList.remove("hidden");
@@ -500,7 +501,7 @@
       const sunday = new Date(monday);
       sunday.setDate(monday.getDate() + 6);
 
-      const fmt = (dt) => dt.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" });
+      const fmt = (dt) => dt.toLocaleDateString(window.healthTrackerI18n.locale, { day: "2-digit", month: "2-digit" });
       return {
         key: `${year}-W${String(weekNo).padStart(2, "0")}`,
         label: `Tydz. ${weekNo} (${fmt(monday)}–${fmt(sunday)})`,
@@ -598,7 +599,7 @@
     // --- Formatowanie ---
     function formatDateTime(dateObj) {
       if (!dateObj) return "Brak czasu";
-      return dateObj.toLocaleString("pl-PL", {
+      return dateObj.toLocaleString(window.healthTrackerI18n.locale, {
         day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"
       });
     }

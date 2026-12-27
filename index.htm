@@ -6,6 +6,7 @@
   <title>PD Monitor — Automated Peritoneal Dialysis Log</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
 
@@ -286,7 +287,7 @@
     // Format Helpers
     function formatDateTime(dateObj) {
       if (!dateObj) return "No timestamp";
-      return dateObj.toLocaleString("en-GB", {
+      return dateObj.toLocaleString(window.healthTrackerI18n.locale, {
         day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"
       });
     }

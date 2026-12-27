@@ -6,6 +6,7 @@
   <title>PD Monitor — Ciśnienie w ciągu dnia</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
   <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
@@ -181,7 +182,7 @@
       const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
       const datasets = days.map(([key, dayRecords], index) => {
         const color = dayColors[index % dayColors.length];
-        const label = new Date(`${key}T12:00:00`).toLocaleDateString("pl-PL");
+        const label = new Date(`${key}T12:00:00`).toLocaleDateString(window.healthTrackerI18n.locale);
         return {
           label,
           data: dayRecords.map(record => ({

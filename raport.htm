@@ -326,6 +326,7 @@
       .cell-summary { font-size: 8pt; }
     }
   </style>
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body>
 
@@ -541,7 +542,7 @@
           if (!ts) return;
 
           const dateKey = ts.toLocaleDateString("sv-SE");
-          const timeStr = ts.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+          const timeStr = ts.toLocaleTimeString(window.healthTrackerI18n.locale, { hour: "2-digit", minute: "2-digit" });
 
           // Waga pacjenta nie jest liczona do UF ani wymian — zapamiętujemy ją wyłącznie do wyświetlenia
           if (d.event_type === "patient_weight") {

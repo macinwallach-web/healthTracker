@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PD Monitor — Import danych</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
   <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
@@ -526,7 +527,7 @@
     }
 
     function formatLocalDate(date) {
-      return date.toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "medium" });
+      return date.toLocaleString(window.healthTrackerI18n.locale, { dateStyle: "short", timeStyle: "medium" });
     }
 
     function toFirestoreRecords(row) {
@@ -799,7 +800,7 @@
       const firestoreRecords = preparedRecords.flatMap(toFirestoreRecords);
       const targetCollectionNames = [...new Set(firestoreRecords.map(record => record.collectionName))].join(", ");
       const batchCount = Math.ceil(firestoreRecords.length / MAX_BATCH_SIZE);
-      if (!window.confirm(`Zaimportować ${firestoreRecords.length} rekordów do kolekcji "${targetCollectionNames}" w ${batchCount} partiach?`)) return;
+      if (!window.confirm(window.healthTrackerI18n.translate(`Zaimportować ${firestoreRecords.length} rekordów do kolekcji "${targetCollectionNames}" w ${batchCount} partiach?`))) return;
 
       isImporting = true;
       importButton.disabled = true;

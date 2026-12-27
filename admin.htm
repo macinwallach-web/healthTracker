@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PD Monitor — Administracja kontami</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module" src="./i18n.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
   <header class="border-b border-slate-800 bg-slate-900/80">
@@ -138,7 +139,7 @@
         ? snapshot.docs.map(request => {
           const data = request.data();
           const createdAt = data.created_at?.toDate
-            ? data.created_at.toDate().toLocaleString("pl-PL")
+            ? data.created_at.toDate().toLocaleString(window.healthTrackerI18n.locale)
             : "—";
           return `
             <tr>
