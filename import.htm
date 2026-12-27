@@ -233,6 +233,60 @@
       };
     }
 
+    function parseSpaceSeparatedFluidLine(dateTime, valuesText) {
+      const balanceMatch = valuesText.trimEnd().match(
+        /(?:^|[ \t])([+-]?\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?)[ \t]*$/
+      );
+      if (!balanceMatch) return null;
+
+      const balanceStart = balanceMatch.index + balanceMatch[0].lastIndexOf(balanceMatch[1]);
+      const balanceMl = parseNumber(balanceMatch[1], true);
+      const beforeBalance = valuesText.slice(0, balanceStart);
+      const numericPattern = /[+-]?\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?/g;
+      const numericValues = [...beforeBalance.matchAll(numericPattern)];
+      const gravityMatch = numericValues.find(match => looksLikeSpecificGravity(match[0]));
+      if (!gravityMatch || balanceMl === null) return null;
+
+      const gravityStart = gravityMatch.index;
+      const gravityEnd = gravityStart + gravityMatch[0].length;
+      const specificGravity = parseNumber(gravityMatch[0]);
+      const beforeGravity = beforeBalance.slice(0, gravityStart);
+      const beforeGravityNumbers = [...beforeGravity.matchAll(numericPattern)];
+      const firstNumber = beforeGravityNumbers[0];
+      const intakeIsFirst = firstNumber && beforeGravity.slice(0, firstNumber.index).trim() === "";
+      const intakeMl = intakeIsFirst ? parseNumber(firstNumber[0]) : 0;
+      const urineMatch = beforeGravityNumbers[intakeIsFirst ? 1 : 0];
+      const urineMl = urineMatch ? parseNumber(urineMatch[0]) : 0;
+
+      const afterGravity = beforeBalance.slice(gravityEnd);
+      const ufMatch = afterGravity.match(numericPattern);
+      const ufMl = ufMatch ? parseNumber(ufMatch[0]) : 0;
+      const ufType = ufMatch
+        ? afterGravity.replace(ufMatch[0], " ").trim() || null
+        : afterGravity.trim() || null;
+      const fluidType = beforeGravity.replace(numericPattern, " ").trim() || null;
+
+      if (intakeMl === null || urineMl === null || ufMl === null ||
+          specificGravity === null || intakeMl < 0 || urineMl < 0 || ufMl < 0) {
+        return null;
+      }
+
+      const recordedAt = parseDateTime(dateTime);
+      if (!recordedAt) return null;
+      return {
+        row: {
+          recordedAt,
+          intakeMl,
+          fluidType,
+          urineMl,
+          specificGravity,
+          ufMl,
+          ufType,
+          balanceMl
+        }
+      };
+    }
+
     function parseFluidLine(line) {
       if (line.includes("\t")) {
         let cells = line.split("\t").map(cell => cell.trim());
@@ -249,11 +303,19 @@
       if (!match) return { error: "Nieprawidłowy format wiersza płynów." };
 
       const [, dateTime, valuesText] = match;
-      const values = valuesText.split(/[ \t]{2,}/).map(value => value.trim()).filter(Boolean);
+      const groupedValuesText = valuesText.replace(
+        /(\d)[ \u00a0\u202f](?=\d{3}(?:[ \u00a0\u202f]\d{3})*(?:\D|$))/g,
+        "$1\uE000"
+      );
+      const values = groupedValuesText
+        .split(/[ \t]{2,}/)
+        .map(value => value.replace(/\uE000/g, " ").trim())
+        .filter(Boolean);
       const balanceText = values.pop();
       const balanceMl = parseNumber(balanceText, true);
       if (balanceMl === null || values.length === 0) {
-        return { error: "Brak poprawnej wartości bilansu." };
+        return parseSpaceSeparatedFluidLine(dateTime, valuesText) ??
+          { error: "Brak poprawnej wartości bilansu." };
       }
 
       let intakeMl = 0;
@@ -275,7 +337,8 @@
 
       const numericValues = values.map(value => parseNumber(value, true));
       if (numericValues.some(value => value === null) || numericValues.length > 3) {
-        return { error: "Nie można rozpoznać kolumn płynów; wklej wiersz tabulatorami." };
+        return parseSpaceSeparatedFluidLine(dateTime, valuesText) ??
+          { error: "Nie można rozpoznać kolumn płynów; wklej wiersz tabulatorami." };
       }
 
       let urineMl = 0;
@@ -290,7 +353,8 @@
         specificGravity = numericValues[1];
         ufMl = numericValues[2] ?? 0;
       } else if (gravityIndex > 1) {
-        return { error: "Nie można ustalić położenia ciężaru właściwego; wklej wiersz tabulatorami." };
+        return parseSpaceSeparatedFluidLine(dateTime, valuesText) ??
+          { error: "Nie można ustalić położenia ciężaru właściwego; wklej wiersz tabulatorami." };
       } else if (numericValues.length === 3) {
         [urineMl, specificGravity, ufMl] = numericValues;
       } else if (numericValues.length === 2) {
