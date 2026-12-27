@@ -78,6 +78,7 @@
               <option value="pulse">Tętno (uderzeń/min)</option>
             </select>
           </label>
+          <a id="view-toggle" href="./cisnienie_dzien_3d.htm" class="px-3 py-2 text-xs font-medium rounded-lg bg-sky-700 hover:bg-sky-600 text-white transition">Widok 3D</a>
           <button id="logout-btn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Wyloguj</button>
         </div>
       </div>
@@ -132,6 +133,18 @@
     const statusText = document.getElementById("status-text");
     const rangeSelect = document.getElementById("range-select");
     const metricSelect = document.getElementById("metric-select");
+    const viewToggle = document.getElementById("view-toggle");
+    const urlParams = new URLSearchParams(window.location.search);
+    if (["7", "30", "90", "365", "all"].includes(urlParams.get("range"))) {
+      rangeSelect.value = urlParams.get("range");
+    }
+    if (["systolic", "diastolic", "pulse"].includes(urlParams.get("metric"))) {
+      metricSelect.value = urlParams.get("metric");
+    }
+    function updateViewLink() {
+      viewToggle.href = `./cisnienie_dzien_3d.htm?range=${encodeURIComponent(rangeSelect.value)}&metric=${encodeURIComponent(metricSelect.value)}`;
+    }
+    updateViewLink();
     const numberFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 });
     const dayColors = [
       "#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#fb7185", "#2dd4bf",
@@ -277,9 +290,11 @@
     }
 
     rangeSelect.addEventListener("change", () => {
+      updateViewLink();
       if (auth.currentUser) listenForRecords();
     });
     metricSelect.addEventListener("change", () => {
+      updateViewLink();
       if (auth.currentUser) listenForRecords();
     });
     loginForm.addEventListener("submit", async event => {
