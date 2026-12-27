@@ -96,7 +96,7 @@
       </section>
       <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
         <h3 id="chart-title" class="text-sm font-semibold text-white mb-1">Ciśnienie skurczowe</h3>
-        <p class="text-xs text-slate-400 mb-4">Oś X: godzina lokalna; oś Y: wybrana wartość pomiaru; oś Z: dzień pomiaru.</p>
+        <p class="text-xs text-slate-400 mb-4">Powierzchnia pokazuje interpolację między pomiarami; jasne punkty oznaczają dokładne odczyty.</p>
         <div id="pressure-chart" class="h-[34rem] w-full" aria-label="Trójwymiarowy wykres ciśnienia"></div>
       </section>
     </section>
@@ -146,10 +146,6 @@
       viewToggle.href = `./cisnienie_dzien.htm?range=${encodeURIComponent(rangeSelect.value)}&metric=${encodeURIComponent(metricSelect.value)}`;
     }
     updateViewLink();
-    const dayColors = [
-      "#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#fb7185", "#2dd4bf",
-      "#c084fc", "#94a3b8", "#f97316", "#4ade80", "#e879f9", "#60a5fa"
-    ];
     let unsubscribeSnapshot = null;
     let latestSnapshot = null;
     const languageObserver = new MutationObserver(() => {
@@ -160,6 +156,22 @@
     function formatTime(hours) {
       const totalMinutes = Math.round(hours * 60);
       return `${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`;
+    }
+
+    function interpolateAtHour(dayRecords, hour, field) {
+      const points = dayRecords.map(record => ({
+        hour: record.recordedAt.getHours() + record.recordedAt.getMinutes() / 60 +
+          record.recordedAt.getSeconds() / 3600,
+        value: record[field]
+      }));
+      if (hour < points[0].hour || hour > points[points.length - 1].hour) return null;
+      const rightIndex = points.findIndex(point => point.hour >= hour);
+      if (rightIndex <= 0) return points[0].value;
+      const left = points[rightIndex - 1];
+      const right = points[rightIndex];
+      const distance = right.hour - left.hour;
+      if (distance === 0) return right.value;
+      return left.value + (right.value - left.value) * ((hour - left.hour) / distance);
     }
 
     function render(snapshot) {
@@ -184,26 +196,60 @@
       const metric = METRICS[metricSelect.value] ?? METRICS.systolic;
       const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
       const dates = days.map(([key]) => new Date(`${key}T12:00:00`));
-      const traces = days.map(([, dayRecords], index) => {
-        const color = dayColors[index % dayColors.length];
-        const label = dates[index].toLocaleDateString(window.healthTrackerI18n.locale);
-        const hours = dayRecords.map(record =>
-          record.recordedAt.getHours() + record.recordedAt.getMinutes() / 60 +
-          record.recordedAt.getSeconds() / 3600
-        );
+      const timeGrid = Array.from({ length: 49 }, (_, index) => index / 2);
+      const surfaceValues = days.map(([, dayRecords]) =>
+        timeGrid.map(hour => interpolateAtHour(dayRecords, hour, metric.field))
+      );
+      const surfaceY = days.map((_, index) => index);
+      const surfaceZ = surfaceValues;
+      const surfaceCustomdata = days.map(([key]) =>
+        timeGrid.map(() => new Date(`${key}T12:00:00`).toLocaleDateString(window.healthTrackerI18n.locale))
+      );
+      if (days.length === 1) {
+        surfaceY.splice(0, 1, -0.35, 0.35);
+        surfaceZ.push([...surfaceValues[0]]);
+        surfaceCustomdata.push([...surfaceCustomdata[0]]);
+      }
+      const exactReadings = days.flatMap(([, dayRecords], index) => dayRecords.map(record => {
+        const hour = record.recordedAt.getHours() + record.recordedAt.getMinutes() / 60 +
+          record.recordedAt.getSeconds() / 3600;
         return {
-          type: "scatter3d",
-          mode: "lines+markers",
-          name: label,
-          x: hours,
-          y: dayRecords.map(record => record[metric.field]),
-          z: dayRecords.map(() => index),
-          text: hours.map(hour => `${label} · ${formatTime(hour)}`),
-          hovertemplate: `%{text}<br>${metric.label}: %{y:.1f} ${metric.unit}<extra></extra>`,
-          line: { color, width: 4 },
-          marker: { color, size: 4 }
+          hour,
+          dayIndex: index,
+          value: record[metric.field],
+          label: `${dates[index].toLocaleDateString(window.healthTrackerI18n.locale)} · ${formatTime(hour)}`
         };
-      });
+      }));
+      const traces = [
+        {
+          type: "surface",
+          x: timeGrid,
+          y: surfaceY,
+          z: surfaceZ,
+          customdata: surfaceCustomdata,
+          colorscale: "Viridis",
+          connectgaps: false,
+          opacity: 0.9,
+          colorbar: {
+            title: { text: metric.unit, font: { color: "#cbd5e1" } },
+            tickfont: { color: "#cbd5e1" }
+          },
+          hovertemplate: "%{customdata}<br>%{x:.1f} h<br>" +
+            `${metric.label}: %{z:.1f} ${metric.unit}<extra></extra>`
+        },
+        {
+          type: "scatter3d",
+          mode: "markers",
+          x: exactReadings.map(reading => reading.hour),
+          y: exactReadings.map(reading => reading.dayIndex),
+          z: exactReadings.map(reading => reading.value),
+          text: exactReadings.map(reading => reading.label),
+          hovertemplate: "%{text}<br>" +
+            `${metric.label}: %{z:.1f} ${metric.unit}<extra></extra>`,
+          marker: { color: "#f8fafc", size: 3, line: { color: "#0f172a", width: 1 } },
+          showlegend: false
+        }
+      ];
       const tickStep = days.length <= 14 ? 1 : days.length <= 60 ? 7 : days.length <= 180 ? 14 : 30;
       const tickIndexes = days.map((_, index) => index).filter(index => index % tickStep === 0);
       if (days.length && tickIndexes[tickIndexes.length - 1] !== days.length - 1) tickIndexes.push(days.length - 1);
@@ -216,7 +262,7 @@
         showlegend: false,
         scene: {
           bgcolor: "#0f172a",
-          camera: { eye: { x: 1.65, y: 1.55, z: 1.15 } },
+          camera: { eye: { x: 1.55, y: 1.65, z: 0.95 } },
           xaxis: {
             title: "Godzina",
             range: [0, 24],
@@ -226,15 +272,15 @@
             zerolinecolor: "#475569"
           },
           yaxis: {
-            title: `${metric.label} (${metric.unit})`,
-            gridcolor: "#334155",
-            zerolinecolor: "#475569"
-          },
-          zaxis: {
             title: "Dzień pomiaru",
             tickmode: "array",
             tickvals: tickIndexes,
             ticktext: tickIndexes.map(index => dates[index].toLocaleDateString(locale)),
+            gridcolor: "#334155",
+            zerolinecolor: "#475569"
+          },
+          zaxis: {
+            title: `${metric.label} (${metric.unit})`,
             gridcolor: "#334155",
             zerolinecolor: "#475569"
           }
