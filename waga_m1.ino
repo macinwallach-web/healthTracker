@@ -31,7 +31,7 @@ const int TARE_MAX_ATTEMPTS           = 5;
 const int FINAL_SAMPLE_COUNT          = 8;
 const unsigned long HX710_TIMEOUT_MS  = 120;    // Obsługuje 10 Hz, 40 Hz i 80 Hz
 const unsigned long HTTP_TIMEOUT_MS   = 10000;
-const int HTTP_RETRY_COUNT            = 2;
+const int HTTP_RETRY_COUNT            = 4;
 const unsigned long NTP_WAIT_MS       = 5000;
 const unsigned long STABILIZE_TO_MS   = 20000;
 const unsigned long SAMPLE_TO_MS      = 10000;
@@ -48,7 +48,7 @@ const float PD_STABILITY_WINDOW_KG      = 0.020f; // Okno stabilizacji pomiaru (
 const float PD_FLUSH_DELTA_KG           = 0.100f; // Próg zakończenia płukania układu (100 g)
 const unsigned long PD_FRESH_STABLE_MS      = 3000;
 const unsigned long PD_ZERO_STABLE_MS       = 1500;
-const unsigned long PD_DRAIN_POST_STABLE_MS = 5000;
+const unsigned long PD_DRAIN_POST_STABLE_MS = 30000;
 
 // --- Konfiguracja czasu NTP (Polska) ---
 const char* NTP_SERVER = "pool.ntp.org";
