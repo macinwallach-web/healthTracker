@@ -144,14 +144,22 @@
 
     function parseNumber(value, allowNegative = false) {
       const sign = allowNegative ? "[+-]?" : "";
-      if (!new RegExp(`^${sign}\\d+(?:[.,]\\d+)?$`).test(value)) return null;
-      const number = Number(value.replace(",", "."));
+      const normalized = value.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".");
+      if (!new RegExp(`^${sign}\\d+(?:\\.\\d+)?$`).test(normalized)) return null;
+      const number = Number(normalized);
       return Number.isFinite(number) ? number : null;
     }
 
     function parsePositiveWeight(value) {
       const weight = parseNumber(value);
       return weight !== null && weight > 0 ? weight : null;
+    }
+
+    function looksLikeSpecificGravity(value) {
+      const number = parseNumber(value);
+      return number !== null &&
+        ((number >= 900 && number <= 1200) ||
+         (number >= 0 && number <= 2 && /^\d+[.,]\d{2,3}$/.test(value)));
     }
 
     function parseDateTime(value) {
@@ -201,14 +209,14 @@
       const recordedAt = parseDateTime(cells[0]);
       if (!recordedAt) return { error: "Nieprawidłowa data lub godzina." };
 
-      const intakeMl = parseNumber(cells[1]);
-      const urineMl = parseNumber(cells[3]);
-      const ufMl = parseNumber(cells[5], true);
+      const intakeMl = cells[1] === "" ? 0 : parseNumber(cells[1]);
+      const urineMl = cells[3] === "" ? 0 : parseNumber(cells[3]);
+      const ufMl = cells[5] === "" ? 0 : parseNumber(cells[5], true);
       const balanceMl = parseNumber(cells[7], true);
       const specificGravity = cells[4] === "" ? null : parseNumber(cells[4]);
       if (intakeMl === null || urineMl === null || ufMl === null || balanceMl === null ||
           (cells[4] !== "" && specificGravity === null)) {
-        return { error: "Objętości i ciężar właściwy muszą być liczbami; puste jest dozwolone tylko dla pól opcjonalnych." };
+        return { error: "Objętości i bilans muszą być liczbami; puste objętości są traktowane jako 0." };
       }
 
       return {
@@ -237,47 +245,78 @@
         return parseFluidCells(cells);
       }
 
-      const match = line.match(/^(\d{4}-\d{2}-\d{2}[ T]+\d{2}:\d{2}(?::\d{2})?)[ \t]{2,}(\d+(?:[.,]\d+)?)[ \t]{2,}(.+?)[ \t]{2,}(\d+(?:[.,]\d+)?)(.*)$/);
-      if (!match) {
-        return { error: "Nieprawidłowy format wiersza płynów; przy pustych komórkach wklej wiersz tabulatorami." };
+      const match = line.match(/^(\d{4}-\d{2}-\d{2}[ T]+\d{2}:\d{2}(?::\d{2})?)[ \t]{2,}(.*)$/);
+      if (!match) return { error: "Nieprawidłowy format wiersza płynów." };
+
+      const [, dateTime, valuesText] = match;
+      const values = valuesText.split(/[ \t]{2,}/).map(value => value.trim()).filter(Boolean);
+      const balanceText = values.pop();
+      const balanceMl = parseNumber(balanceText, true);
+      if (balanceMl === null || values.length === 0) {
+        return { error: "Brak poprawnej wartości bilansu." };
       }
 
-      const [, dateTime, intakeText, fluidType, urineText, tailText] = match;
-      const tail = tailText.trim();
-      const tailCells = tail ? tail.split(/[ \t]{2,}/).map(cell => cell.trim()).filter(Boolean) : [];
-      let specificGravity = null;
+      let intakeMl = 0;
+      let fluidType = null;
+      if (parseNumber(values[0]) !== null && !looksLikeSpecificGravity(values[0])) {
+        intakeMl = parseNumber(values.shift());
+      } else if (parseNumber(values[0]) === null) {
+        fluidType = values.shift();
+      }
+
+      if (values.length > 0 && parseNumber(values[0], true) === null) {
+        fluidType = fluidType ?? values.shift();
+      }
+
       let ufType = null;
-      let ufText;
-      let balanceText;
-
-      if (tailCells.length === 2) {
-        [ufText, balanceText] = tailCells;
-      } else if (tailCells.length === 3) {
-        if (/^\d+[.,]\d{2,3}$/.test(tailCells[0])) {
-          [specificGravity, ufText, balanceText] = tailCells;
-          specificGravity = parseNumber(specificGravity);
-        } else if (parseNumber(tailCells[1], true) === null) {
-          [ufText, ufType, balanceText] = tailCells;
-        } else {
-          return { error: "Nie można rozpoznać pustych kolumn; wklej dane tabulatorami." };
-        }
-      } else if (tailCells.length === 4 && /^\d+[.,]\d{2,3}$/.test(tailCells[0])) {
-        [specificGravity, ufText, ufType, balanceText] = tailCells;
-        specificGravity = parseNumber(specificGravity);
-      } else {
-        return { error: "Nie można rozpoznać kolumn po moczu; wklej dane tabulatorami." };
+      if (values.length > 1 && parseNumber(values[values.length - 1], true) === null) {
+        ufType = values.pop();
       }
 
-      return parseFluidCells([
-        dateTime,
-        intakeText,
-        fluidType.trim(),
-        urineText,
-        specificGravity === null ? "" : String(specificGravity),
-        ufText,
-        ufType ?? "",
-        balanceText
-      ]);
+      const numericValues = values.map(value => parseNumber(value, true));
+      if (numericValues.some(value => value === null) || numericValues.length > 3) {
+        return { error: "Nie można rozpoznać kolumn płynów; wklej wiersz tabulatorami." };
+      }
+
+      let urineMl = 0;
+      let specificGravity = null;
+      let ufMl = 0;
+      const gravityIndex = values.findIndex(looksLikeSpecificGravity);
+      if (gravityIndex === 0) {
+        specificGravity = numericValues[0];
+        ufMl = numericValues[1] ?? 0;
+      } else if (gravityIndex === 1) {
+        urineMl = numericValues[0];
+        specificGravity = numericValues[1];
+        ufMl = numericValues[2] ?? 0;
+      } else if (gravityIndex > 1) {
+        return { error: "Nie można ustalić położenia ciężaru właściwego; wklej wiersz tabulatorami." };
+      } else if (numericValues.length === 3) {
+        [urineMl, specificGravity, ufMl] = numericValues;
+      } else if (numericValues.length === 2) {
+        [urineMl, ufMl] = numericValues;
+      } else if (numericValues.length === 1) {
+        urineMl = numericValues[0];
+      }
+
+      if (urineMl < 0 || (specificGravity !== null && specificGravity < 0)) {
+        return { error: "Mocz i ciężar właściwy nie mogą być ujemne." };
+      }
+
+      const recordedAt = parseDateTime(dateTime);
+      if (!recordedAt) return { error: "Nieprawidłowa data lub godzina." };
+      return {
+        row: {
+          recordedAt,
+          intakeMl,
+          fluidType,
+          urineMl,
+          specificGravity,
+          ufMl,
+          ufType,
+          balanceMl
+        }
+      };
     }
 
     function formatLocalDate(date) {
@@ -341,7 +380,7 @@
           <th class="py-3 px-4">Typ UF</th>
           <th class="py-3 px-4">Bilans (ml)</th>
         `;
-        previewDescription.textContent = "Wszystkie podane kolumny zostaną zapisane jako rekord fluid_balance; puste pola opcjonalne jako null.";
+        previewDescription.textContent = "Zapis jako fluid_balance. Puste objętości są zamieniane na 0; pusty ciężar właściwy i typ UF na null.";
         previewTbody.innerHTML = preparedRecords.map(row => `
           <tr>
             <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatLocalDate(row.recordedAt)}</td>
@@ -416,7 +455,7 @@
       } else {
         importHeading.textContent = "Import płynów i bilansu";
         formatDescription.textContent = "Wklej kolumny: data i godzina, płyny (ml), typ płynu, mocz (ml), ciężar właściwy, UF (ml), typ UF, bilans (ml).";
-        formatNote.textContent = "Najlepiej wklej dane z arkusza (tabulatory zachowują puste komórki). Godziny są interpretowane w lokalnej strefie czasowej. Wiersze typu fluid_balance nie są obecnie uwzględniane w istniejących statystykach PD/moczu.";
+        formatNote.textContent = "Najlepiej wklej dane z arkusza (tabulatory zachowują puste komórki). Spacje tysięcy, np. 2 300, są obsługiwane. Puste objętości są traktowane jako 0, a pusty ciężar właściwy lub typ UF jako brak wartości. Godziny są lokalne. Wpisy fluid_balance nie są obecnie uwzględniane w pozostałych statystykach.";
         sourceData.placeholder = "data i godzina    płyny (ml)    typ płynu    mocz (ml)    ciężar właściwy    UF (ml)    typ UF    bilans (ml)\n2026-12-20 07:11    260    woda (szklanka)    0        0        260";
       }
       statusText.textContent = "Tryb importu zmieniony. Przygotuj podgląd ponownie.";

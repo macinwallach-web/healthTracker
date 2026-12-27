@@ -107,7 +107,7 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, collection, query, orderBy, documentId, limit, startAfter,
+      getFirestore, collection, query, limit, startAfter,
       getDocs, doc, updateDoc, deleteDoc, Timestamp
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -264,10 +264,10 @@
       loadMoreButton.disabled = true;
       statusText.textContent = "Wczytywanie rekordów...";
       try {
-        const constraints = [orderBy(documentId(), "desc")];
-        if (lastVisibleDoc) constraints.push(startAfter(lastVisibleDoc));
-        constraints.push(limit(PAGE_SIZE));
-        const snapshot = await getDocs(query(collection(db, COLLECTION_NAME), ...constraints));
+        const pageQuery = lastVisibleDoc
+          ? query(collection(db, COLLECTION_NAME), startAfter(lastVisibleDoc), limit(PAGE_SIZE))
+          : query(collection(db, COLLECTION_NAME), limit(PAGE_SIZE));
+        const snapshot = await getDocs(pageQuery);
         snapshot.docs.forEach(document => records.set(document.id, document.data()));
         if (snapshot.docs.length > 0) lastVisibleDoc = snapshot.docs[snapshot.docs.length - 1];
         hasMore = snapshot.docs.length === PAGE_SIZE;
