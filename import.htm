@@ -537,28 +537,29 @@
         }];
       }
       if (recordType === "blood_pressure") {
+        const data = {
+          event_type: "blood_pressure",
+          systolic_mmhg: row.systolicMmhg,
+          diastolic_mmhg: row.diastolicMmhg,
+          pulse_bpm: row.pulseBpm,
+          symptoms: row.symptoms ?? null,
+          food_intake: row.foodIntake ?? null,
+          tru_read: row.truRead ?? null,
+          irregular_heartbeat_detected: row.irregularHeartbeatDetected ?? null,
+          body_movement: row.bodyMovement ?? null,
+          cuff_instruction: row.cuffInstruction ?? null,
+          position_indicator: row.positionIndicator ?? null,
+          measurement_mode: row.measurementMode ?? null,
+          error_number: row.errorNumber ?? null,
+          possible_afib: row.possibleAfib ?? null,
+          device: row.device ?? null,
+          notes: row.notes ?? null,
+          ...(row.sourceMetadata ? { source_metadata: row.sourceMetadata } : {}),
+          recorded_at: recordedAt
+        };
         return [{
           collectionName: BLOOD_PRESSURE_COLLECTION_NAME,
-          data: {
-            event_type: "blood_pressure",
-            systolic_mmhg: row.systolicMmhg,
-            diastolic_mmhg: row.diastolicMmhg,
-            pulse_bpm: row.pulseBpm,
-            symptoms: row.symptoms,
-            food_intake: row.foodIntake,
-            tru_read: row.truRead,
-            irregular_heartbeat_detected: row.irregularHeartbeatDetected,
-            body_movement: row.bodyMovement,
-            cuff_instruction: row.cuffInstruction,
-            position_indicator: row.positionIndicator,
-            measurement_mode: row.measurementMode,
-            error_number: row.errorNumber,
-            possible_afib: row.possibleAfib,
-            device: row.device,
-            notes: row.notes,
-            ...(row.sourceMetadata ? { source_metadata: row.sourceMetadata } : {}),
-            recorded_at: recordedAt
-          }
+          data: Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined))
         }];
       }
       const records = [{
