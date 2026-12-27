@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PD Monitor — Ciśnienie krwi</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white">PD Monitor</h1>
+        <p class="text-xs text-slate-400">Statystyki ciśnienia krwi</p>
+      </div>
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800 text-xs" aria-label="Nawigacja stron">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Panel</a>
+        <a href="stats.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Statystyki</a>
+        <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Symulacja</a>
+        <a href="weight.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Waga</a>
+        <a href="cisnienie.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Ciśnienie</a>
+        <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Raport</a>
+        <a href="urine.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Mocz</a>
+        <a href="fluids.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Płyny</a>
+        <a href="edit.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Edycja</a>
+        <a href="import.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Import</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <section id="login-section" class="max-w-md mx-auto mt-12 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+      <h2 class="text-xl font-semibold text-white mb-1">Dostęp do pomiarów ciśnienia</h2>
+      <p class="text-sm text-slate-400 mb-6">Zaloguj się kontem Firebase, aby wyświetlić statystyki.</p>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="email-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Email</label>
+          <input type="email" id="email-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="pacjent@example.com" />
+        </div>
+        <div>
+          <label for="password-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Hasło</label>
+          <input type="password" id="password-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="••••••••" />
+        </div>
+        <p id="login-error" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">Zaloguj</button>
+      </form>
+    </section>
+
+    <section id="dashboard-section" class="hidden space-y-6">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-semibold text-white">Ciśnienie według pory pomiaru</h2>
+          <p class="text-sm text-slate-400 mt-1">Wartości w przedziałach są średnimi dziennymi; poranny przedział używa pierwszego pomiaru z danego dnia.</p>
+        </div>
+        <div class="flex flex-wrap items-end gap-3">
+          <label class="text-xs text-slate-400">
+            Zakres
+            <select id="range-select" class="block mt-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100">
+              <option value="30">Ostatnie 30 dni</option>
+              <option value="90">Ostatnie 90 dni</option>
+              <option value="365">Ostatni rok</option>
+              <option value="all">Cała historia</option>
+            </select>
+          </label>
+          <label class="text-xs text-slate-400">
+            Wykres
+            <select id="metric-select" class="block mt-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100">
+              <option value="systolic">Skurczowe (mmHg)</option>
+              <option value="diastolic">Rozkurczowe (mmHg)</option>
+              <option value="pulse">Tętno (uderzeń/min)</option>
+            </select>
+          </label>
+          <button id="logout-btn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Wyloguj</button>
+        </div>
+      </div>
+
+      <p id="status-text" class="text-xs text-slate-400" role="status">Ładowanie pomiarów...</p>
+
+      <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <article class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs text-slate-400">Liczba pomiarów</p>
+          <p id="measurement-count" class="mt-2 text-2xl font-semibold text-white">0</p>
+        </article>
+        <article class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs text-slate-400">Średnie skurczowe</p>
+          <p id="average-systolic" class="mt-2 text-2xl font-semibold text-sky-300">—</p>
+        </article>
+        <article class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs text-slate-400">Średnie rozkurczowe</p>
+          <p id="average-diastolic" class="mt-2 text-2xl font-semibold text-violet-300">—</p>
+        </article>
+        <article class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs text-slate-400">Średnie tętno</p>
+          <p id="average-pulse" class="mt-2 text-2xl font-semibold text-emerald-300">—</p>
+        </article>
+      </section>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <h3 id="chart-title" class="text-sm font-semibold text-white mb-1">Ciśnienie skurczowe według pory dnia</h3>
+        <p class="text-xs text-slate-400 mb-4">Osiem serii odpowiada przedziałom pomiaru; linia przerywana pokazuje trend średniej dobowej.</p>
+        <div class="h-[28rem]"><canvas id="pressure-chart"></canvas></div>
+      </section>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800">
+          <h3 class="text-sm font-semibold text-white">Średnie według przedziału</h3>
+          <p class="text-xs text-slate-400 mt-1">Poranne: pierwszy pomiar danego dnia; pozostałe przedziały: średnia ze wszystkich pomiarów.</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-900/50">
+                <th class="py-3 px-4">Pora</th>
+                <th class="py-3 px-4">Skurczowe (mmHg)</th>
+                <th class="py-3 px-4">Rozkurczowe (mmHg)</th>
+                <th class="py-3 px-4">Tętno (/min)</th>
+                <th class="py-3 px-4">Liczba odczytów</th>
+              </tr>
+            </thead>
+            <tbody id="summary-tbody" class="divide-y divide-slate-800/70 text-sm">
+              <tr><td colspan="5" class="py-6 text-center text-slate-500">Ładowanie pomiarów...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, query, where, Timestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
+      authDomain: "healthtracker-b7c01.firebaseapp.com",
+      projectId: "healthtracker-b7c01",
+      storageBucket: "healthtracker-b7c01.firebasestorage.app",
+      messagingSenderId: "907017911490",
+      appId: "1:907017911490:web:0692513b3ac12491368f5b"
+    };
+
+    const COLLECTION_NAME = "blood_pressure";
+    const TIME_BUCKETS = [
+      { key: "morning", label: "Poranne 6–9 (pierwsze)" },
+      { key: "after_pill", label: "Po tabletce 9–11" },
+      { key: "late_morning", label: "11–13" },
+      { key: "early_afternoon", label: "13–15" },
+      { key: "afternoon", label: "15–18" },
+      { key: "evening", label: "18–20" },
+      { key: "late_evening", label: "20–23" },
+      { key: "night", label: "Nocne 23–6" }
+    ];
+    const SERIES_COLORS = [
+      "#38bdf8", "#a78bfa", "#34d399", "#fbbf24",
+      "#fb7185", "#2dd4bf", "#c084fc", "#94a3b8"
+    ];
+    const METRICS = {
+      systolic: { field: "systolic_mmhg", label: "Ciśnienie skurczowe", unit: "mmHg" },
+      diastolic: { field: "diastolic_mmhg", label: "Ciśnienie rozkurczowe", unit: "mmHg" },
+      pulse: { field: "pulse_bpm", label: "Tętno", unit: "uderzeń/min" }
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const loginSection = document.getElementById("login-section");
+    const dashboardSection = document.getElementById("dashboard-section");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const statusText = document.getElementById("status-text");
+    const rangeSelect = document.getElementById("range-select");
+    const metricSelect = document.getElementById("metric-select");
+    const summaryTbody = document.getElementById("summary-tbody");
+    const numberFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 });
+    let unsubscribeSnapshot = null;
+    let pressureChart = null;
+    let currentGroups = new Map();
+
+    function dateKey(date) {
+      return date.toLocaleDateString("sv-SE");
+    }
+
+    function parseDateKey(key) {
+      const [year, month, day] = key.split("-").map(Number);
+      return new Date(year, month - 1, day);
+    }
+
+    function average(values) {
+      return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+    }
+
+    function formatValue(value) {
+      return value === null ? "—" : numberFormat.format(value);
+    }
+
+    function getTimeBucket(date) {
+      const minutes = date.getHours() * 60 + date.getMinutes();
+      if (minutes >= 6 * 60 && minutes < 9 * 60) return 0;
+      if (minutes >= 9 * 60 && minutes < 11 * 60) return 1;
+      if (minutes >= 11 * 60 && minutes < 13 * 60) return 2;
+      if (minutes >= 13 * 60 && minutes < 15 * 60) return 3;
+      if (minutes >= 15 * 60 && minutes < 18 * 60) return 4;
+      if (minutes >= 18 * 60 && minutes < 20 * 60) return 5;
+      if (minutes >= 20 * 60 && minutes < 23 * 60) return 6;
+      return 7;
+    }
+
+    function representativeReadings(readings, bucketIndex) {
+      return bucketIndex === 0 ? readings.slice(0, 1) : readings;
+    }
+
+    function chartOptions(metric) {
+      return {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "nearest", intersect: false },
+        plugins: {
+          legend: { labels: { color: "#cbd5e1", usePointStyle: true } },
+          tooltip: {
+            callbacks: {
+              label: context => ` ${context.dataset.label}: ${formatValue(context.parsed.y)} ${metric.unit}`
+            }
+          }
+        },
+        scales: {
+          x: {
+            ticks: { color: "#94a3b8", autoSkip: true, maxTicksLimit: 14 },
+            grid: { color: "#1e293b" }
+          },
+          y: {
+            title: { display: true, text: metric.unit, color: "#94a3b8" },
+            ticks: { color: "#94a3b8" },
+            grid: { color: "#1e293b" }
+          }
+        }
+      };
+    }
+
+    function linearTrend(values) {
+      const points = values.flatMap((value, index) => value === null ? [] : [{ x: index, y: value }]);
+      if (points.length < 2) return values.map(() => null);
+      const meanX = average(points.map(point => point.x));
+      const meanY = average(points.map(point => point.y));
+      const denominator = points.reduce((sum, point) => sum + (point.x - meanX) ** 2, 0);
+      if (denominator === 0) return values.map(() => null);
+      const slope = points.reduce((sum, point) => sum + (point.x - meanX) * (point.y - meanY), 0) / denominator;
+      const intercept = meanY - slope * meanX;
+      return values.map((_, index) => intercept + slope * index);
+    }
+
+    function makeDailyGroups(records) {
+      const grouped = new Map();
+      records.forEach(record => {
+        const day = dateKey(record.recordedAt);
+        const bucketIndex = getTimeBucket(record.recordedAt);
+        if (!grouped.has(day)) {
+          grouped.set(day, TIME_BUCKETS.map(() => []));
+        }
+        grouped.get(day)[bucketIndex].push(record);
+      });
+      grouped.forEach(dayBuckets => dayBuckets.forEach(readings => {
+        readings.sort((a, b) => a.recordedAt - b.recordedAt);
+      }));
+      return grouped;
+    }
+
+    function renderSummary(records, groups) {
+      document.getElementById("measurement-count").textContent = String(records.length);
+      document.getElementById("average-systolic").textContent = `${formatValue(average(records.map(record => record.systolic)))} mmHg`;
+      document.getElementById("average-diastolic").textContent = `${formatValue(average(records.map(record => record.diastolic)))} mmHg`;
+      document.getElementById("average-pulse").textContent = `${formatValue(average(records.map(record => record.pulse)))} /min`;
+
+      summaryTbody.innerHTML = TIME_BUCKETS.map((bucket, bucketIndex) => {
+        const readings = [...groups.values()].flatMap(dayBuckets => representativeReadings(dayBuckets[bucketIndex], bucketIndex));
+        return `
+          <tr>
+            <td class="py-3 px-4 text-slate-200">${bucket.label}</td>
+            <td class="py-3 px-4 text-sky-300 font-mono">${formatValue(average(readings.map(record => record.systolic)))}</td>
+            <td class="py-3 px-4 text-violet-300 font-mono">${formatValue(average(readings.map(record => record.diastolic)))}</td>
+            <td class="py-3 px-4 text-emerald-300 font-mono">${formatValue(average(readings.map(record => record.pulse)))}</td>
+            <td class="py-3 px-4 text-slate-300">${readings.length}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderChart(groups) {
+      const metric = METRICS[metricSelect.value] ?? METRICS.systolic;
+      const allDates = [...groups.keys()].sort();
+      const start = rangeSelect.value === "all" && allDates.length
+        ? parseDateKey(allDates[0])
+        : getRangeStart();
+      const end = rangeSelect.value === "all" && allDates.length
+        ? parseDateKey(allDates[allDates.length - 1])
+        : new Date();
+      const labels = [];
+      const days = [];
+      const cursor = new Date(start);
+      cursor.setHours(0, 0, 0, 0);
+      end.setHours(0, 0, 0, 0);
+      while (cursor <= end) {
+        const key = dateKey(cursor);
+        days.push(key);
+        labels.push(cursor.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit", year: "2-digit" }));
+        cursor.setDate(cursor.getDate() + 1);
+      }
+
+      const dailyOverall = days.map(day => {
+        const dayBuckets = groups.get(day);
+        if (!dayBuckets) return null;
+        const values = TIME_BUCKETS.flatMap((_, bucketIndex) =>
+          representativeReadings(dayBuckets[bucketIndex], bucketIndex).map(record => record[metric.field])
+        );
+        return average(values);
+      });
+      const datasets = TIME_BUCKETS.map((bucket, bucketIndex) => ({
+        label: bucket.label,
+        data: days.map(day => {
+          const readings = groups.get(day)?.[bucketIndex] ?? [];
+          const selected = representativeReadings(readings, bucketIndex);
+          return average(selected.map(record => record[metric.field]));
+        }),
+        borderColor: SERIES_COLORS[bucketIndex],
+        backgroundColor: SERIES_COLORS[bucketIndex],
+        pointRadius: 3,
+        pointHoverRadius: 5,
+        tension: 0.2,
+        spanGaps: false
+      }));
+      datasets.push({
+        label: "Trend średniej dobowej",
+        data: linearTrend(dailyOverall),
+        borderColor: "#e2e8f0",
+        backgroundColor: "transparent",
+        borderDash: [7, 5],
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        tension: 0,
+        spanGaps: true
+      });
+
+      document.getElementById("chart-title").textContent = `${metric.label} według pory dnia`;
+      if (!pressureChart) {
+        pressureChart = new Chart(document.getElementById("pressure-chart"), {
+          type: "line",
+          data: { labels, datasets },
+          options: chartOptions(metric)
+        });
+      } else {
+        pressureChart.data.labels = labels;
+        pressureChart.data.datasets = datasets;
+        pressureChart.options = chartOptions(metric);
+        pressureChart.update();
+      }
+    }
+
+    function getRangeStart() {
+      const end = new Date();
+      end.setHours(0, 0, 0, 0);
+      end.setDate(end.getDate() + 1);
+      const start = new Date(end);
+      const days = rangeSelect.value === "all" ? 30 : Number(rangeSelect.value);
+      start.setDate(start.getDate() - days);
+      return start;
+    }
+
+    function render(snapshot) {
+      const records = snapshot.docs.map(document => {
+        const data = document.data();
+        const recordedAt = data.recorded_at?.toDate ? data.recorded_at.toDate() : null;
+        const systolic = Number(data.systolic_mmhg);
+        const diastolic = Number(data.diastolic_mmhg);
+        const pulse = Number(data.pulse_bpm);
+        if (!recordedAt || !Number.isFinite(systolic) || !Number.isFinite(diastolic) ||
+            !Number.isFinite(pulse) || systolic <= 0 || diastolic <= 0 || pulse <= 0) return null;
+        return { recordedAt, systolic, diastolic, pulse };
+      }).filter(record => record !== null).sort((a, b) => a.recordedAt - b.recordedAt);
+
+      const groups = makeDailyGroups(records);
+      currentGroups = groups;
+      renderSummary(records, groups);
+      renderChart(groups);
+      statusText.textContent = records.length
+        ? `Wyświetlono ${records.length} pomiarów ciśnienia.`
+        : "Brak pomiarów ciśnienia w wybranym zakresie.";
+    }
+
+    function listenForRecords() {
+      if (unsubscribeSnapshot) unsubscribeSnapshot();
+
+      const collectionRef = collection(db, COLLECTION_NAME);
+      let recordsQuery = query(collectionRef);
+      if (rangeSelect.value !== "all") {
+        const end = new Date();
+        end.setHours(0, 0, 0, 0);
+        end.setDate(end.getDate() + 1);
+        const start = new Date(end);
+        start.setDate(start.getDate() - Number(rangeSelect.value));
+        recordsQuery = query(
+          collectionRef,
+          where("recorded_at", ">=", Timestamp.fromDate(start)),
+          where("recorded_at", "<", Timestamp.fromDate(end))
+        );
+      }
+
+      statusText.textContent = "Ładowanie pomiarów...";
+      unsubscribeSnapshot = onSnapshot(recordsQuery, render, error => {
+        statusText.textContent = `Błąd odczytu Firestore: ${error.message}`;
+        summaryTbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-rose-400">Nie udało się odczytać pomiarów.</td></tr>`;
+      });
+    }
+
+    rangeSelect.addEventListener("change", () => {
+      if (auth.currentUser) listenForRecords();
+    });
+    metricSelect.addEventListener("change", () => {
+      renderChart(currentGroups);
+    });
+
+    loginForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      loginError.classList.add("hidden");
+      try {
+        await signInWithEmailAndPassword(
+          auth,
+          document.getElementById("email-input").value.trim(),
+          document.getElementById("password-input").value
+        );
+      } catch (error) {
+        loginError.textContent = `Błąd logowania: ${error.message}`;
+        loginError.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+    onAuthStateChanged(auth, user => {
+      if (user) {
+        loginSection.classList.add("hidden");
+        dashboardSection.classList.remove("hidden");
+        listenForRecords();
+      } else {
+        loginSection.classList.remove("hidden");
+        dashboardSection.classList.add("hidden");
+        if (unsubscribeSnapshot) unsubscribeSnapshot();
+        unsubscribeSnapshot = null;
+        currentGroups = new Map();
+      }
+    });
+  </script>
+</body>
+</html>
