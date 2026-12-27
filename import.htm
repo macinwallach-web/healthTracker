@@ -387,15 +387,16 @@
       return date.toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "medium" });
     }
 
-    function toFirestoreData(row) {
+    function toFirestoreRecords(row) {
       if (importType.value === "patient_weight") {
-        return {
+        return [{
           event_type: "patient_weight",
           weight_kg: row.correctedWeightKg,
           recorded_at: Timestamp.fromDate(row.recordedAt)
-        };
+        }];
       }
-      return {
+      const recordedAt = Timestamp.fromDate(row.recordedAt);
+      const records = [{
         event_type: "fluid_balance",
         intake_ml: row.intakeMl,
         fluid_type: row.fluidType,
@@ -404,18 +405,25 @@
         uf_ml: row.ufMl,
         uf_type: row.ufType,
         balance_ml: row.balanceMl,
-        recorded_at: Timestamp.fromDate(row.recordedAt)
-      };
+        recorded_at: recordedAt
+      }];
+      if (row.urineMl > 0) {
+        const weightG = Math.round(row.urineMl);
+        records.push({
+          event_type: "urine",
+          weight_kg: weightG / 1000,
+          weight_g: weightG,
+          recorded_at: recordedAt
+        });
+      }
+      return records;
     }
 
     function makeJsonRecords(rows) {
-      return rows.map(row => {
-        const data = toFirestoreData(row);
-        return {
-          ...data,
-          recorded_at: row.recordedAt.toISOString()
-        };
-      });
+      return rows.flatMap(row => toFirestoreRecords(row).map(data => ({
+        ...data,
+        recorded_at: row.recordedAt.toISOString()
+      })));
     }
 
     function renderPreview() {
@@ -444,7 +452,7 @@
           <th class="py-3 px-4">Typ UF</th>
           <th class="py-3 px-4">Bilans (ml)</th>
         `;
-        previewDescription.textContent = "Zapis jako fluid_balance. Puste objętości są zamieniane na 0; pusty ciężar właściwy i typ UF na null.";
+        previewDescription.textContent = "Każdy wiersz zapisuje pełny rekord fluid_balance. Jeśli mocz (ml) jest większy od 0, powstaje dodatkowy rekord urine zgodny z formatem M5Stack (weight_g, weight_kg, recorded_at).";
         previewTbody.innerHTML = preparedRecords.map(row => `
           <tr>
             <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatLocalDate(row.recordedAt)}</td>
@@ -492,16 +500,20 @@
       }
       jsonOutput.textContent = JSON.stringify(makeJsonRecords(preparedRecords), null, 2);
 
-      const withinLimit = preparedRecords.length > 0 && preparedRecords.length <= MAX_BATCH_SIZE;
+      const firestoreRecordCount = preparedRecords.reduce(
+        (count, row) => count + toFirestoreRecords(row).length,
+        0
+      );
+      const withinLimit = firestoreRecordCount > 0 && firestoreRecordCount <= MAX_BATCH_SIZE;
       importButton.disabled = !auth.currentUser || !withinLimit || hasParseErrors || isImporting;
       if (invalidRows.length > 0) {
         statusText.textContent = `Popraw błędne wiersze (${invalidRows.map(row => row.line).join(", ")}); import jest zablokowany.`;
       } else if (preparedRecords.length === 0) {
         statusText.textContent = "Nie znaleziono poprawnych rekordów.";
-      } else if (preparedRecords.length > MAX_BATCH_SIZE) {
+      } else if (firestoreRecordCount > MAX_BATCH_SIZE) {
         statusText.textContent = `Jednorazowy import może zawierać maksymalnie ${MAX_BATCH_SIZE} rekordów.`;
       } else {
-        statusText.textContent = `Gotowe: ${preparedRecords.length} rekordów. Duplikaty czasu zostaną zaimportowane osobno.`;
+        statusText.textContent = `Gotowe: ${firestoreRecordCount} rekordów Firestore z ${preparedRecords.length} wierszy. Duplikaty czasu zostaną zaimportowane osobno.`;
       }
     }
 
@@ -519,7 +531,7 @@
       } else {
         importHeading.textContent = "Import płynów i bilansu";
         formatDescription.textContent = "Wklej kolumny: data i godzina, płyny (ml), typ płynu, mocz (ml), ciężar właściwy, UF (ml), typ UF, bilans (ml).";
-        formatNote.textContent = "Najlepiej wklej dane z arkusza (tabulatory zachowują puste komórki). Spacje tysięcy, np. 2 300, są obsługiwane. Puste objętości są traktowane jako 0, a pusty ciężar właściwy lub typ UF jako brak wartości. Godziny są lokalne. Wpisy fluid_balance nie są obecnie uwzględniane w pozostałych statystykach.";
+        formatNote.textContent = "Najlepiej wklej dane z arkusza (tabulatory zachowują puste komórki). Spacje tysięcy, np. 2 300, są obsługiwane. Puste objętości są traktowane jako 0, a pusty ciężar właściwy lub typ UF jako brak wartości. Godziny są lokalne. Każdy wiersz zapisuje fluid_balance, a przy moczu > 0 także osobny pomiar urine zgodny z M5Stack.";
         sourceData.placeholder = "data i godzina    płyny (ml)    typ płynu    mocz (ml)    ciężar właściwy    UF (ml)    typ UF    bilans (ml)\n2026-12-20 07:11    260    woda (szklanka)    0        0        260";
       }
       statusText.textContent = "Tryb importu zmieniony. Przygotuj podgląd ponownie.";
@@ -534,7 +546,8 @@
 
     importButton.addEventListener("click", async () => {
       if (!auth.currentUser || !preparedRecords.length || hasParseErrors || isImporting) return;
-      if (!window.confirm(`Zaimportować ${preparedRecords.length} rekordów do kolekcji "${COLLECTION_NAME}"?`)) return;
+      const firestoreRecords = preparedRecords.flatMap(toFirestoreRecords);
+      if (!window.confirm(`Zaimportować ${firestoreRecords.length} rekordów do kolekcji "${COLLECTION_NAME}"?`)) return;
 
       isImporting = true;
       importButton.disabled = true;
@@ -545,11 +558,11 @@
       try {
         const batch = writeBatch(db);
         const collectionRef = collection(db, COLLECTION_NAME);
-        preparedRecords.forEach(row => {
-          batch.set(doc(collectionRef), toFirestoreData(row));
+        firestoreRecords.forEach(record => {
+          batch.set(doc(collectionRef), record);
         });
         await batch.commit();
-        const importedCount = preparedRecords.length;
+        const importedCount = firestoreRecords.length;
         sourceData.value = "";
         preparedRecords = [];
         previewSection.classList.add("hidden");
@@ -558,7 +571,8 @@
         statusText.textContent = `Zaimportowano ${importedCount} rekordów.`;
       } catch (error) {
         statusText.textContent = `Import nie powiódł się: ${error.message}`;
-        importButton.disabled = !auth.currentUser || !preparedRecords.length || hasParseErrors;
+        importButton.disabled = !auth.currentUser || !preparedRecords.length || hasParseErrors ||
+          preparedRecords.flatMap(toFirestoreRecords).length > MAX_BATCH_SIZE;
       } finally {
         isImporting = false;
         prepareButton.disabled = false;
