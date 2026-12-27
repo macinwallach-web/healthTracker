@@ -225,19 +225,18 @@
     }
 
     function parseBloodPressureLine(line) {
-      if (!line.includes("\t")) {
-        return { error: "Ciśnienie wymaga kolumn oddzielonych tabulatorami; wklej dane bezpośrednio z arkusza." };
-      }
       const cells = line.split("\t").map(cell => cell.trim());
-      if (cells.length !== 17) {
-        return { error: `Ciśnienie wymaga 17 kolumn (data, godzina i 15 pól); otrzymano ${cells.length}.` };
+      const prefixMatch = line.match(/^\s*(\d{1,2}\s+\S+\s+\d{4})[\t ]+(\d{1,2}:\d{2}(?::\d{2})?)[\t ]+(\d+(?:[.,]\d+)?)[\t ]+(\d+(?:[.,]\d+)?)[\t ]+(\d+(?:[.,]\d+)?)([\s\S]*)$/);
+      if (!prefixMatch) {
+        return { error: "Nie można odczytać daty, godziny, skurczowego, rozkurczowego i tętna." };
       }
 
-      const recordedAt = parseBloodPressureDateTime(cells[0].replace(/^\uFEFF/, ""), cells[1]);
+      const [, dateText, timeText, systolicText, diastolicText, pulseText, metadataText] = prefixMatch;
+      const recordedAt = parseBloodPressureDateTime(dateText.replace(/^\uFEFF/, ""), timeText);
       if (!recordedAt) return { error: "Nieprawidłowa data lub godzina; oczekiwano np. 24 lis 2026 i 18:01." };
-      const systolicMmhg = parseNumber(cells[2]);
-      const diastolicMmhg = parseNumber(cells[3]);
-      const pulseBpm = parseNumber(cells[4]);
+      const systolicMmhg = parseNumber(systolicText);
+      const diastolicMmhg = parseNumber(diastolicText);
+      const pulseBpm = parseNumber(pulseText);
       if (![systolicMmhg, diastolicMmhg, pulseBpm].every(value =>
         value !== null && Number.isInteger(value) && value > 0
       )) {
@@ -245,12 +244,9 @@
       }
 
       const optionalText = value => value && value !== "-" ? value : null;
-      return {
-        row: {
-          recordedAt,
-          systolicMmhg,
-          diastolicMmhg,
-          pulseBpm,
+      let metadata = {};
+      if (cells.length === 17) {
+        metadata = {
           symptoms: optionalText(cells[5]),
           foodIntake: optionalText(cells[6]),
           truRead: optionalText(cells[7]),
@@ -263,6 +259,26 @@
           possibleAfib: optionalText(cells[14]),
           device: optionalText(cells[15]),
           notes: optionalText(cells[16])
+        };
+      } else {
+        const trailingCells = (cells.length > 1 ? cells.slice(5) : metadataText.split(/\s+/))
+          .map(value => value.trim())
+          .filter(Boolean);
+        const notes = trailingCells.at(-1);
+        const device = trailingCells.length > 1 ? trailingCells.at(-2) : notes;
+        metadata = {
+          device: optionalText(device),
+          notes: optionalText(notes),
+          sourceMetadata: metadataText.trim().replace(/\t+/g, " | ").replace(/\s+/g, " ") || null
+        };
+      }
+      return {
+        row: {
+          recordedAt,
+          systolicMmhg,
+          diastolicMmhg,
+          pulseBpm,
+          ...metadata
         }
       };
     }
@@ -499,6 +515,7 @@
           possible_afib: row.possibleAfib,
           device: row.device,
           notes: row.notes,
+          ...(row.sourceMetadata ? { source_metadata: row.sourceMetadata } : {}),
           recorded_at: Timestamp.fromDate(row.recordedAt)
         }];
       }
@@ -557,7 +574,7 @@
           <th class="py-3 px-4">Urządzenie</th>
           <th class="py-3 px-4">Notatki</th>
         `;
-        previewDescription.textContent = `Zapis do osobnej kolekcji ${BLOOD_PRESSURE_COLLECTION_NAME}; pozostałe kolumny zostaną zachowane jako metadane.`;
+        previewDescription.textContent = `Zapis do osobnej kolekcji ${BLOOD_PRESSURE_COLLECTION_NAME}; pozostałe kolumny zostaną zachowane jako metadane, także gdy eksport ma dodatkowe lub pominięte kolumny.`;
         previewTbody.innerHTML = preparedRecords.map(row => `
           <tr>
             <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatLocalDate(row.recordedAt)}</td>
