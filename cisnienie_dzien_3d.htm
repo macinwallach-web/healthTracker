@@ -70,14 +70,14 @@
               <option value="all">Cała historia</option>
             </select>
           </label>
-          <label class="text-xs text-slate-400">
-            Wykres
-            <select id="metric-select" class="block mt-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100">
-              <option value="systolic">Skurczowe (mmHg)</option>
-              <option value="diastolic">Rozkurczowe (mmHg)</option>
-              <option value="pulse">Tętno (uderzeń/min)</option>
-            </select>
-          </label>
+          <div class="space-y-1">
+            <p class="text-xs text-slate-400">Wybierz parametr</p>
+            <div id="metric-buttons" class="flex flex-wrap gap-1" role="group" aria-label="Wybierz parametr">
+              <button type="button" data-metric="systolic" aria-pressed="true" class="metric-button px-3 py-2 rounded-lg border text-xs font-medium transition">Skurczowe (mmHg)</button>
+              <button type="button" data-metric="diastolic" aria-pressed="false" class="metric-button px-3 py-2 rounded-lg border text-xs font-medium transition">Rozkurczowe (mmHg)</button>
+              <button type="button" data-metric="pulse" aria-pressed="false" class="metric-button px-3 py-2 rounded-lg border text-xs font-medium transition">Tętno (uderzeń/min)</button>
+            </div>
+          </div>
           <a id="view-toggle" href="./cisnienie_dzien.htm" class="px-3 py-2 text-xs font-medium rounded-lg bg-sky-700 hover:bg-sky-600 text-white transition">Widok 2D</a>
           <button id="logout-btn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Wyloguj</button>
         </div>
@@ -95,8 +95,11 @@
         </article>
       </section>
       <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
-        <h3 id="chart-title" class="text-sm font-semibold text-white mb-1">Ciśnienie skurczowe</h3>
-        <p class="text-xs text-slate-400 mb-4">Mapa łączy dni i godziny w jedną powierzchnię; między odczytami interpoluje wartości, a poza ich zakresem utrzymuje najbliższy odczyt.</p>
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-1">
+          <h3 id="chart-title" class="text-sm font-semibold text-white">Ciśnienie skurczowe</h3>
+          <button id="chart-mode-toggle" type="button" class="px-3 py-2 text-xs font-medium rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white transition">Widok z góry 2D</button>
+        </div>
+        <p id="chart-description" class="text-xs text-slate-400 mb-4">Widok 3D pokazuje powierzchnię; widok 2D z góry: X — data, Y — godzina, kolor — wybrana wartość. Między odczytami wartości są interpolowane, a poza ich zakresem utrzymują się na poziomie najbliższego odczytu.</p>
         <div id="pressure-chart" class="h-[34rem] w-full" aria-label="Trójwymiarowy wykres ciśnienia"></div>
       </section>
     </section>
@@ -132,20 +135,43 @@
     const loginError = document.getElementById("login-error");
     const statusText = document.getElementById("status-text");
     const rangeSelect = document.getElementById("range-select");
-    const metricSelect = document.getElementById("metric-select");
+    const metricButtons = Array.from(document.querySelectorAll("[data-metric]"));
     const viewToggle = document.getElementById("view-toggle");
+    const chartModeToggle = document.getElementById("chart-mode-toggle");
     const chartElement = document.getElementById("pressure-chart");
     const urlParams = new URLSearchParams(window.location.search);
+    let selectedMetric = ["systolic", "diastolic", "pulse"].includes(urlParams.get("metric"))
+      ? urlParams.get("metric")
+      : "systolic";
+    let chartMode = "3d";
     if (["7", "30", "90", "365", "all"].includes(urlParams.get("range"))) {
       rangeSelect.value = urlParams.get("range");
     }
-    if (["systolic", "diastolic", "pulse"].includes(urlParams.get("metric"))) {
-      metricSelect.value = urlParams.get("metric");
-    }
     function updateViewLink() {
-      viewToggle.href = `./cisnienie_dzien.htm?range=${encodeURIComponent(rangeSelect.value)}&metric=${encodeURIComponent(metricSelect.value)}`;
+      viewToggle.href = `./cisnienie_dzien.htm?range=${encodeURIComponent(rangeSelect.value)}&metric=${encodeURIComponent(selectedMetric)}`;
+    }
+    function updateMetricButtons() {
+      metricButtons.forEach(button => {
+        const isSelected = button.dataset.metric === selectedMetric;
+        button.setAttribute("aria-pressed", String(isSelected));
+        button.className = `metric-button px-3 py-2 rounded-lg border text-xs font-medium transition ${
+          isSelected
+            ? "bg-sky-600 border-sky-500 text-white"
+            : "bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800"
+        }`;
+      });
+    }
+    function updateChartModeButton() {
+      const is3d = chartMode === "3d";
+      chartModeToggle.textContent = is3d ? "Widok z góry 2D" : "Powierzchnia 3D";
+      chartElement.setAttribute(
+        "aria-label",
+        is3d ? "Trójwymiarowy wykres ciśnienia" : "Mapa ciśnienia od góry"
+      );
     }
     updateViewLink();
+    updateMetricButtons();
+    updateChartModeButton();
     let unsubscribeSnapshot = null;
     let latestSnapshot = null;
     const languageObserver = new MutationObserver(() => {
@@ -194,7 +220,7 @@
         if (!byDay.has(key)) byDay.set(key, []);
         byDay.get(key).push(record);
       });
-      const metric = METRICS[metricSelect.value] ?? METRICS.systolic;
+      const metric = METRICS[selectedMetric] ?? METRICS.systolic;
       const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
       const dates = days.map(([key]) => new Date(`${key}T12:00:00`));
       const dayCoordinates = days.map(([key]) => {
@@ -210,12 +236,24 @@
       const surfaceCustomdata = days.map(([key]) =>
         timeGrid.map(() => new Date(`${key}T12:00:00`).toLocaleDateString(window.healthTrackerI18n.locale))
       );
+      let heatmapX = [...dayCoordinates];
+      const heatmapZ = timeGrid.map((_, timeIndex) =>
+        surfaceValues.map(dayValues => dayValues[timeIndex])
+      );
+      const heatmapCustomdata = timeGrid.map((_, timeIndex) =>
+        surfaceCustomdata.map(dayValues => dayValues[timeIndex])
+      );
       if (days.length === 1) {
         surfaceY.splice(0, 1, dayCoordinates[0] - 0.35, dayCoordinates[0] + 0.35);
         surfaceZ.push([...surfaceValues[0]]);
         surfaceCustomdata.push([...surfaceCustomdata[0]]);
+        heatmapX = [dayCoordinates[0] - 0.5, dayCoordinates[0] + 0.5];
+        heatmapZ.forEach(row => row.push(row[0]));
+        heatmapZ.forEach(row => row[0] = row[1]);
+        heatmapCustomdata.forEach(row => row.push(row[0]));
+        heatmapCustomdata.forEach(row => row[0] = row[1]);
       }
-      const traces = days.length ? [{
+      const surfaceTrace = {
         type: "surface",
         x: timeGrid,
         y: surfaceY,
@@ -229,17 +267,35 @@
         },
         hovertemplate: "%{customdata}<br>%{x:.1f} h<br>" +
           `${metric.label}: %{z:.1f} ${metric.unit}<extra></extra>`
-      }] : [];
+      };
+      const heatmapTrace = {
+        type: "heatmap",
+        x: heatmapX,
+        y: timeGrid,
+        z: heatmapZ,
+        customdata: heatmapCustomdata,
+        colorscale: "Viridis",
+        colorbar: {
+          title: { text: metric.unit, font: { color: "#cbd5e1" } },
+          tickfont: { color: "#cbd5e1" }
+        },
+        hovertemplate: "%{customdata}<br>%{y:.1f} h<br>" +
+          `${metric.label}: %{z:.1f} ${metric.unit}<extra></extra>`
+      };
+      const traces = days.length ? [chartMode === "3d" ? surfaceTrace : heatmapTrace] : [];
       const tickStep = days.length <= 14 ? 1 : days.length <= 60 ? 7 : days.length <= 180 ? 14 : 30;
       const tickIndexes = days.map((_, index) => index).filter(index => index % tickStep === 0);
       if (days.length && tickIndexes[tickIndexes.length - 1] !== days.length - 1) tickIndexes.push(days.length - 1);
       const locale = window.healthTrackerI18n.locale;
-      const layout = {
+      const sharedLayout = {
         autosize: true,
         paper_bgcolor: "#0f172a",
         font: { color: "#cbd5e1" },
-        margin: { l: 0, r: 0, t: 10, b: 0 },
         showlegend: false,
+      };
+      const layout3d = {
+        ...sharedLayout,
+        margin: { l: 0, r: 0, t: 10, b: 0 },
         scene: {
           bgcolor: "#0f172a",
           camera: { eye: { x: 1.55, y: 1.65, z: 0.95 } },
@@ -266,10 +322,33 @@
           }
         }
       };
+      const layout2d = {
+        ...sharedLayout,
+        margin: { l: 55, r: 30, t: 10, b: 55 },
+        xaxis: {
+          title: "Data pomiaru",
+          tickmode: "array",
+          tickvals: tickIndexes.map(index => dayCoordinates[index]),
+          ticktext: tickIndexes.map(index => dates[index].toLocaleDateString(locale)),
+          gridcolor: "#334155",
+          zerolinecolor: "#475569"
+        },
+        yaxis: {
+          title: "Godzina",
+          range: [24, 0],
+          tickvals: [0, 4, 8, 12, 16, 20, 24],
+          ticktext: [0, 4, 8, 12, 16, 20, 24].map(hour => `${String(hour).padStart(2, "0")}:00`),
+          gridcolor: "#334155",
+          zerolinecolor: "#475569"
+        }
+      };
       document.getElementById("day-count").textContent = String(days.length);
       document.getElementById("measurement-count").textContent = String(records.length);
       document.getElementById("chart-title").textContent = metric.label;
-      Plotly.react(chartElement, traces, layout, { responsive: true, displaylogo: false });
+      Plotly.react(chartElement, traces, chartMode === "3d" ? layout3d : layout2d, {
+        responsive: true,
+        displaylogo: false
+      });
       statusText.textContent = records.length
         ? `Wyświetlono ${records.length} pomiarów z ${days.length} dni.`
         : "Brak pomiarów w wybranym zakresie.";
@@ -301,9 +380,17 @@
       updateViewLink();
       if (auth.currentUser) listenForRecords();
     });
-    metricSelect.addEventListener("change", () => {
+    metricButtons.forEach(button => button.addEventListener("click", () => {
+      selectedMetric = button.dataset.metric;
+      updateMetricButtons();
       updateViewLink();
-      if (auth.currentUser) listenForRecords();
+      if (latestSnapshot) render(latestSnapshot);
+      else if (auth.currentUser) listenForRecords();
+    }));
+    chartModeToggle.addEventListener("click", () => {
+      chartMode = chartMode === "3d" ? "2d" : "3d";
+      updateChartModeButton();
+      if (latestSnapshot) render(latestSnapshot);
     });
     loginForm.addEventListener("submit", async event => {
       event.preventDefault();
