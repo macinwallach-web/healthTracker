@@ -586,7 +586,7 @@ const POLISH_TO_ENGLISH = [
   ["Ciśnienie 3D — doba", "3D blood pressure — daily view"],
   ["Oś Z: dzień pomiaru", "Z-axis: measurement day"],
   ["Oś X: godzina lokalna; oś Y: wybrana wartość pomiaru; oś Z: dzień pomiaru.", "X-axis: local time; Y-axis: selected measurement; Z-axis: measurement day."],
-  ["Powierzchnia pokazuje interpolację między pomiarami; jasne punkty oznaczają dokładne odczyty.", "The surface interpolates between measurements; light points mark the exact readings."],
+  ["Mapa łączy dni i godziny w jedną powierzchnię; między odczytami interpoluje wartości, a poza ich zakresem utrzymuje najbliższy odczyt.", "The map joins days and hours into one surface; values are interpolated between readings and held at the nearest reading outside their range."],
   ["Dzień pomiaru", "Measurement day"],
   ["Trójwymiarowy wykres ciśnienia", "Three-dimensional blood pressure chart"],
   ["Zważona masa", "Measured weight"],

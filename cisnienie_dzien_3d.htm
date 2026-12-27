@@ -96,7 +96,7 @@
       </section>
       <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
         <h3 id="chart-title" class="text-sm font-semibold text-white mb-1">Ciśnienie skurczowe</h3>
-        <p class="text-xs text-slate-400 mb-4">Powierzchnia pokazuje interpolację między pomiarami; jasne punkty oznaczają dokładne odczyty.</p>
+        <p class="text-xs text-slate-400 mb-4">Mapa łączy dni i godziny w jedną powierzchnię; między odczytami interpoluje wartości, a poza ich zakresem utrzymuje najbliższy odczyt.</p>
         <div id="pressure-chart" class="h-[34rem] w-full" aria-label="Trójwymiarowy wykres ciśnienia"></div>
       </section>
     </section>
@@ -164,7 +164,8 @@
           record.recordedAt.getSeconds() / 3600,
         value: record[field]
       }));
-      if (hour < points[0].hour || hour > points[points.length - 1].hour) return null;
+      if (hour <= points[0].hour) return points[0].value;
+      if (hour >= points[points.length - 1].hour) return points[points.length - 1].value;
       const rightIndex = points.findIndex(point => point.hour >= hour);
       if (rightIndex <= 0) return points[0].value;
       const left = points[rightIndex - 1];
@@ -196,60 +197,39 @@
       const metric = METRICS[metricSelect.value] ?? METRICS.systolic;
       const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
       const dates = days.map(([key]) => new Date(`${key}T12:00:00`));
+      const dayCoordinates = days.map(([key]) => {
+        const [year, month, day] = key.split("-").map(Number);
+        return Date.UTC(year, month - 1, day) / 86400000;
+      });
       const timeGrid = Array.from({ length: 49 }, (_, index) => index / 2);
       const surfaceValues = days.map(([, dayRecords]) =>
         timeGrid.map(hour => interpolateAtHour(dayRecords, hour, metric.field))
       );
-      const surfaceY = days.map((_, index) => index);
+      const surfaceY = [...dayCoordinates];
       const surfaceZ = surfaceValues;
       const surfaceCustomdata = days.map(([key]) =>
         timeGrid.map(() => new Date(`${key}T12:00:00`).toLocaleDateString(window.healthTrackerI18n.locale))
       );
       if (days.length === 1) {
-        surfaceY.splice(0, 1, -0.35, 0.35);
+        surfaceY.splice(0, 1, dayCoordinates[0] - 0.35, dayCoordinates[0] + 0.35);
         surfaceZ.push([...surfaceValues[0]]);
         surfaceCustomdata.push([...surfaceCustomdata[0]]);
       }
-      const exactReadings = days.flatMap(([, dayRecords], index) => dayRecords.map(record => {
-        const hour = record.recordedAt.getHours() + record.recordedAt.getMinutes() / 60 +
-          record.recordedAt.getSeconds() / 3600;
-        return {
-          hour,
-          dayIndex: index,
-          value: record[metric.field],
-          label: `${dates[index].toLocaleDateString(window.healthTrackerI18n.locale)} · ${formatTime(hour)}`
-        };
-      }));
-      const traces = [
-        {
-          type: "surface",
-          x: timeGrid,
-          y: surfaceY,
-          z: surfaceZ,
-          customdata: surfaceCustomdata,
-          colorscale: "Viridis",
-          connectgaps: false,
-          opacity: 0.9,
-          colorbar: {
-            title: { text: metric.unit, font: { color: "#cbd5e1" } },
-            tickfont: { color: "#cbd5e1" }
-          },
-          hovertemplate: "%{customdata}<br>%{x:.1f} h<br>" +
-            `${metric.label}: %{z:.1f} ${metric.unit}<extra></extra>`
+      const traces = days.length ? [{
+        type: "surface",
+        x: timeGrid,
+        y: surfaceY,
+        z: surfaceZ,
+        customdata: surfaceCustomdata,
+        colorscale: "Viridis",
+        opacity: 0.95,
+        colorbar: {
+          title: { text: metric.unit, font: { color: "#cbd5e1" } },
+          tickfont: { color: "#cbd5e1" }
         },
-        {
-          type: "scatter3d",
-          mode: "markers",
-          x: exactReadings.map(reading => reading.hour),
-          y: exactReadings.map(reading => reading.dayIndex),
-          z: exactReadings.map(reading => reading.value),
-          text: exactReadings.map(reading => reading.label),
-          hovertemplate: "%{text}<br>" +
-            `${metric.label}: %{z:.1f} ${metric.unit}<extra></extra>`,
-          marker: { color: "#f8fafc", size: 3, line: { color: "#0f172a", width: 1 } },
-          showlegend: false
-        }
-      ];
+        hovertemplate: "%{customdata}<br>%{x:.1f} h<br>" +
+          `${metric.label}: %{z:.1f} ${metric.unit}<extra></extra>`
+      }] : [];
       const tickStep = days.length <= 14 ? 1 : days.length <= 60 ? 7 : days.length <= 180 ? 14 : 30;
       const tickIndexes = days.map((_, index) => index).filter(index => index % tickStep === 0);
       if (days.length && tickIndexes[tickIndexes.length - 1] !== days.length - 1) tickIndexes.push(days.length - 1);
@@ -274,7 +254,7 @@
           yaxis: {
             title: "Dzień pomiaru",
             tickmode: "array",
-            tickvals: tickIndexes,
+            tickvals: tickIndexes.map(index => dayCoordinates[index]),
             ticktext: tickIndexes.map(index => dates[index].toLocaleDateString(locale)),
             gridcolor: "#334155",
             zerolinecolor: "#475569"
