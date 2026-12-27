@@ -138,6 +138,7 @@
     let preparedRecords = [];
     let hasParseErrors = false;
     let isImporting = false;
+    let skippedRowCounts = { deviceErrors: 0, otherSections: 0 };
 
     function escapeHtml(value) {
       return String(value).replace(/[&<>"']/g, char => ({
@@ -202,7 +203,8 @@
       };
       const dateText = dateValue.trim().toLowerCase().replace(/ł/g, "l").replace(/ą/g, "a")
         .replace(/ć/g, "c").replace(/ę/g, "e").replace(/ń/g, "n")
-        .replace(/ó/g, "o").replace(/ś/g, "s").replace(/[źż]/g, "z");
+        .replace(/ó/g, "o").replace(/ś/g, "s").replace(/[źż]/g, "z")
+        .replace(/paåº/g, "paz");
       const dateMatch = dateText.match(/^(\d{1,2})\s+([a-z]+)\.?\s+(\d{4})$/);
       const timeMatch = timeValue.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
       if (!dateMatch || !timeMatch) return null;
@@ -224,9 +226,37 @@
       return recordedAt;
     }
 
+    function parseLocalizedDateTime(value) {
+      const match = value.trim().match(/^(\d{1,2}\s+\S+\s+\d{4})[ \t]+(\d{1,2}:\d{2}(?::\d{2})?)$/);
+      return match ? parseBloodPressureDateTime(match[1], match[2]) : null;
+    }
+
+    function parseSummaryWeightLine(line) {
+      const cells = (line.includes("\t") ? line.split("\t") : line.split(/[ \t]{2,}/))
+        .map(cell => cell.trim());
+      if (cells.length < 3) return { error: "Nie można odczytać daty, godziny i wagi z tabeli wag." };
+      const recordedAt = parseBloodPressureDateTime(cells[0], cells[1]);
+      const correctedWeightKg = parseNumber(cells[2]);
+      if (!recordedAt || correctedWeightKg === null || correctedWeightKg <= 0) {
+        return { error: "Nieprawidłowa data, godzina lub waga w tabeli wag." };
+      }
+      return { row: { recordType: "patient_weight", recordedAt, correctedWeightKg } };
+    }
+
+    function parseDetailedWeightLine(line) {
+      const cells = (line.includes("\t") ? line.split("\t") : line.split(/[ \t]{2,}/))
+        .map(cell => cell.trim());
+      const recordedAt = parseLocalizedDateTime(cells[1] || cells[0]);
+      const correctedWeightKg = parseNumber(cells[6] ?? "");
+      if (!recordedAt || correctedWeightKg === null || correctedWeightKg <= 0) {
+        return { error: "Nieprawidłowa data lub waga w szczegółowej tabeli wag." };
+      }
+      return { row: { recordType: "patient_weight", recordedAt, correctedWeightKg } };
+    }
+
     function parseBloodPressureLine(line) {
       const cells = line.split("\t").map(cell => cell.trim());
-      const prefixMatch = line.match(/^\s*(\d{1,2}\s+\S+\s+\d{4})[\t ]+(\d{1,2}:\d{2}(?::\d{2})?)[\t ]+(\d+(?:[.,]\d+)?)[\t ]+(\d+(?:[.,]\d+)?)[\t ]+(\d+(?:[.,]\d+)?)([\s\S]*)$/);
+      const prefixMatch = line.match(/^\s*(\d{1,2}\s+\S+\s+\d{4})[\t ]+(\d{1,2}:\d{2}(?::\d{2})?)[\t ]+([+-]?\d+(?:[.,]\d+)?)[\t ]+([+-]?\d+(?:[.,]\d+)?)[\t ]+([+-]?\d+(?:[.,]\d+)?)([\s\S]*)$/);
       if (!prefixMatch) {
         return { error: "Nie można odczytać daty, godziny, skurczowego, rozkurczowego i tętna." };
       }
@@ -234,9 +264,12 @@
       const [, dateText, timeText, systolicText, diastolicText, pulseText, metadataText] = prefixMatch;
       const recordedAt = parseBloodPressureDateTime(dateText.replace(/^\uFEFF/, ""), timeText);
       if (!recordedAt) return { error: "Nieprawidłowa data lub godzina; oczekiwano np. 24 lis 2026 i 18:01." };
-      const systolicMmhg = parseNumber(systolicText);
-      const diastolicMmhg = parseNumber(diastolicText);
-      const pulseBpm = parseNumber(pulseText);
+      if ([systolicText, diastolicText, pulseText].some(value => value === "-2147483648")) {
+        return { skip: "Nieprawidłowy pomiar zgłoszony przez urządzenie." };
+      }
+      const systolicMmhg = parseNumber(systolicText, true);
+      const diastolicMmhg = parseNumber(diastolicText, true);
+      const pulseBpm = parseNumber(pulseText, true);
       if (![systolicMmhg, diastolicMmhg, pulseBpm].every(value =>
         value !== null && Number.isInteger(value) && value > 0
       )) {
@@ -274,6 +307,7 @@
       }
       return {
         row: {
+          recordType: "blood_pressure",
           recordedAt,
           systolicMmhg,
           diastolicMmhg,
@@ -490,62 +524,76 @@
     }
 
     function toFirestoreRecords(row) {
-      if (importType.value === "patient_weight") {
-        return [{
-          event_type: "patient_weight",
-          weight_kg: row.correctedWeightKg,
-          recorded_at: Timestamp.fromDate(row.recordedAt)
-        }];
-      }
-      if (importType.value === "blood_pressure") {
-        return [{
-          event_type: "blood_pressure",
-          systolic_mmhg: row.systolicMmhg,
-          diastolic_mmhg: row.diastolicMmhg,
-          pulse_bpm: row.pulseBpm,
-          symptoms: row.symptoms,
-          food_intake: row.foodIntake,
-          tru_read: row.truRead,
-          irregular_heartbeat_detected: row.irregularHeartbeatDetected,
-          body_movement: row.bodyMovement,
-          cuff_instruction: row.cuffInstruction,
-          position_indicator: row.positionIndicator,
-          measurement_mode: row.measurementMode,
-          error_number: row.errorNumber,
-          possible_afib: row.possibleAfib,
-          device: row.device,
-          notes: row.notes,
-          ...(row.sourceMetadata ? { source_metadata: row.sourceMetadata } : {}),
-          recorded_at: Timestamp.fromDate(row.recordedAt)
-        }];
-      }
+      const recordType = row.recordType ?? importType.value;
       const recordedAt = Timestamp.fromDate(row.recordedAt);
+      if (recordType === "patient_weight") {
+        return [{
+          collectionName: COLLECTION_NAME,
+          data: {
+            event_type: "patient_weight",
+            weight_kg: row.correctedWeightKg,
+            recorded_at: recordedAt
+          }
+        }];
+      }
+      if (recordType === "blood_pressure") {
+        return [{
+          collectionName: BLOOD_PRESSURE_COLLECTION_NAME,
+          data: {
+            event_type: "blood_pressure",
+            systolic_mmhg: row.systolicMmhg,
+            diastolic_mmhg: row.diastolicMmhg,
+            pulse_bpm: row.pulseBpm,
+            symptoms: row.symptoms,
+            food_intake: row.foodIntake,
+            tru_read: row.truRead,
+            irregular_heartbeat_detected: row.irregularHeartbeatDetected,
+            body_movement: row.bodyMovement,
+            cuff_instruction: row.cuffInstruction,
+            position_indicator: row.positionIndicator,
+            measurement_mode: row.measurementMode,
+            error_number: row.errorNumber,
+            possible_afib: row.possibleAfib,
+            device: row.device,
+            notes: row.notes,
+            ...(row.sourceMetadata ? { source_metadata: row.sourceMetadata } : {}),
+            recorded_at: recordedAt
+          }
+        }];
+      }
       const records = [{
-        event_type: "fluid_balance",
-        intake_ml: row.intakeMl,
-        fluid_type: row.fluidType,
-        urine_ml: row.urineMl,
-        specific_gravity: row.specificGravity,
-        uf_ml: row.ufMl,
-        uf_type: row.ufType,
-        balance_ml: row.balanceMl,
-        recorded_at: recordedAt
+        collectionName: COLLECTION_NAME,
+        data: {
+          event_type: "fluid_balance",
+          intake_ml: row.intakeMl,
+          fluid_type: row.fluidType,
+          urine_ml: row.urineMl,
+          specific_gravity: row.specificGravity,
+          uf_ml: row.ufMl,
+          uf_type: row.ufType,
+          balance_ml: row.balanceMl,
+          recorded_at: recordedAt
+        }
       }];
       if (row.urineMl > 0) {
         const weightG = Math.round(row.urineMl);
         records.push({
-          event_type: "urine",
-          weight_kg: weightG / 1000,
-          weight_g: weightG,
-          recorded_at: recordedAt
+          collectionName: COLLECTION_NAME,
+          data: {
+            event_type: "urine",
+            weight_kg: weightG / 1000,
+            weight_g: weightG,
+            recorded_at: recordedAt
+          }
         });
       }
       return records;
     }
 
     function makeJsonRecords(rows) {
-      return rows.flatMap(row => toFirestoreRecords(row).map(data => ({
-        ...data,
+      return rows.flatMap(row => toFirestoreRecords(row).map(record => ({
+        collection: record.collectionName,
+        ...record.data,
         recorded_at: row.recordedAt.toISOString()
       })));
     }
@@ -567,20 +615,24 @@
         `).join("");
       } else if (importType.value === "blood_pressure") {
         previewHead.innerHTML = `
+          <th class="py-3 px-4">Rodzaj</th>
           <th class="py-3 px-4">Data i godzina</th>
           <th class="py-3 px-4">Skurczowe</th>
           <th class="py-3 px-4">Rozkurczowe</th>
           <th class="py-3 px-4">Tętno</th>
+          <th class="py-3 px-4">Waga</th>
           <th class="py-3 px-4">Urządzenie</th>
           <th class="py-3 px-4">Notatki</th>
         `;
-        previewDescription.textContent = `Zapis do osobnej kolekcji ${BLOOD_PRESSURE_COLLECTION_NAME}; pozostałe kolumny zostaną zachowane jako metadane, także gdy eksport ma dodatkowe lub pominięte kolumny.`;
+        previewDescription.textContent = `Ciśnienie trafi do ${BLOOD_PRESSURE_COLLECTION_NAME}, obie sekcje wagi do ${COLLECTION_NAME}.`;
         previewTbody.innerHTML = preparedRecords.map(row => `
           <tr>
+            <td class="py-3 px-4 text-slate-400">${row.recordType === "patient_weight" ? "Waga" : "Ciśnienie"}</td>
             <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatLocalDate(row.recordedAt)}</td>
-            <td class="py-3 px-4 text-slate-200 font-mono">${row.systolicMmhg} mmHg</td>
-            <td class="py-3 px-4 text-slate-200 font-mono">${row.diastolicMmhg} mmHg</td>
-            <td class="py-3 px-4 text-slate-200 font-mono">${row.pulseBpm}</td>
+            <td class="py-3 px-4 text-slate-200 font-mono">${row.recordType === "patient_weight" ? "—" : `${row.systolicMmhg} mmHg`}</td>
+            <td class="py-3 px-4 text-slate-200 font-mono">${row.recordType === "patient_weight" ? "—" : `${row.diastolicMmhg} mmHg`}</td>
+            <td class="py-3 px-4 text-slate-200 font-mono">${row.recordType === "patient_weight" ? "—" : row.pulseBpm}</td>
+            <td class="py-3 px-4 text-slate-200 font-mono">${row.recordType === "patient_weight" ? `${row.correctedWeightKg} kg` : "—"}</td>
             <td class="py-3 px-4 text-slate-200">${escapeHtml(row.device ?? "—")}</td>
             <td class="py-3 px-4 text-slate-200">${escapeHtml(row.notes ?? "—")}</td>
           </tr>
@@ -615,20 +667,49 @@
     function preparePreview() {
       preparedRecords = [];
       hasParseErrors = false;
+      skippedRowCounts = { deviceErrors: 0, otherSections: 0 };
       const invalidRows = [];
       const lines = sourceData.value.split(/\r?\n/);
+      let activeSection = "blood_pressure";
 
       lines.forEach((sourceLine, index) => {
         const line = importType.value === "blood_pressure" ? sourceLine : sourceLine.trim();
         const headerLine = line.trimStart().replace(/^\uFEFF/, "");
-        if (!line.trim() || /^data\s+i\s+godzina\b/i.test(headerLine) ||
-            /^data[\t ]+godzina\b/i.test(headerLine)) return;
-        const result = importType.value === "patient_weight"
-          ? parseWeightLine(line)
-          : importType.value === "blood_pressure"
-            ? parseBloodPressureLine(line)
-            : parseFluidLine(line);
-        if (result.error) {
+        if (!line.trim()) return;
+        const isHeader = /^data\s+i\s+godzina\b/i.test(headerLine) ||
+          /^data[\t ]+godzina\b/i.test(headerLine) ||
+          /^data[\t ]+pomiaru\b/i.test(headerLine);
+        if (isHeader) {
+          if (importType.value === "blood_pressure") {
+            if (/skurczowe/i.test(headerLine) && /rozkurczowe/i.test(headerLine)) {
+              activeSection = "blood_pressure";
+            } else if (/data[\t ]+godzina/i.test(headerLine) && /waga\s*\(kg\)/i.test(headerLine)) {
+              activeSection = "weight_summary";
+            } else if (/data[\t ]+pomiaru/i.test(headerLine) && /waga\s*\(kg\)/i.test(headerLine)) {
+              activeSection = "weight_detailed";
+            } else {
+              activeSection = "other";
+            }
+          }
+          return;
+        }
+        let result;
+        if (importType.value === "patient_weight") {
+          result = parseWeightLine(line);
+        } else if (importType.value === "blood_pressure") {
+          if (activeSection === "blood_pressure") result = parseBloodPressureLine(line);
+          else if (activeSection === "weight_summary") result = parseSummaryWeightLine(line);
+          else if (activeSection === "weight_detailed") result = parseDetailedWeightLine(line);
+          else {
+            skippedRowCounts.otherSections += 1;
+            return;
+          }
+        } else {
+          result = parseFluidLine(line);
+        }
+        if (result.skip) {
+          skippedRowCounts.deviceErrors += 1;
+        } else if (result.error) {
           hasParseErrors = true;
           invalidRows.push({ line: index + 1, text: line, error: result.error });
         } else {
@@ -640,36 +721,38 @@
       const errorRows = invalidRows.map(row => `
         <tr>
           <td class="py-3 px-4 text-rose-300">Wiersz ${row.line}: ${row.error}</td>
-          <td colspan="${importType.value === "patient_weight" ? 2 : importType.value === "blood_pressure" ? 5 : 7}" class="py-3 px-4 text-xs text-slate-500 break-all">${escapeHtml(row.text)}</td>
+          <td colspan="${importType.value === "patient_weight" ? 2 : importType.value === "blood_pressure" ? 7 : 7}" class="py-3 px-4 text-xs text-slate-500 break-all">${escapeHtml(row.text)}</td>
         </tr>
       `);
       renderPreview();
       previewTbody.innerHTML += errorRows.join("");
       if (preparedRecords.length === 0 && invalidRows.length === 0) {
-        const columnCount = importType.value === "patient_weight" ? 3 : importType.value === "blood_pressure" ? 6 : 8;
+        const columnCount = importType.value === "patient_weight" ? 3 : importType.value === "blood_pressure" ? 8 : 8;
         previewTbody.innerHTML = `<tr><td colspan="${columnCount}" class="py-6 text-center text-slate-500">Nie znaleziono wierszy do importu.</td></tr>`;
       }
       jsonOutput.textContent = JSON.stringify(makeJsonRecords(preparedRecords), null, 2);
 
-      const firestoreRecordCount = preparedRecords.reduce(
-        (count, row) => count + toFirestoreRecords(row).length,
-        0
-      );
-      const withinLimit = firestoreRecordCount > 0 && firestoreRecordCount <= MAX_BATCH_SIZE;
+      const firestoreRecords = preparedRecords.flatMap(toFirestoreRecords);
+      const firestoreRecordCount = firestoreRecords.length;
+      const withinLimit = firestoreRecordCount > 0;
+      const batchCount = Math.ceil(firestoreRecordCount / MAX_BATCH_SIZE);
       importButton.disabled = !auth.currentUser || !withinLimit || hasParseErrors || isImporting;
+      const targetCollections = [...new Set(firestoreRecords.map(record => record.collectionName))].join(", ");
+      const skippedDetails = [
+        skippedRowCounts.deviceErrors
+          ? `pominięto ${skippedRowCounts.deviceErrors} nieprawidłowych pomiarów urządzenia`
+          : "",
+        skippedRowCounts.otherSections
+          ? `pominięto ${skippedRowCounts.otherSections} wierszy spoza obsługiwanych sekcji`
+          : ""
+      ].filter(Boolean).join("; ");
       if (invalidRows.length > 0) {
-        statusText.textContent = `Popraw błędne wiersze (${invalidRows.map(row => row.line).join(", ")}); import jest zablokowany.`;
+        statusText.textContent = `Popraw błędne wiersze (${invalidRows.map(row => row.line).join(", ")}); import jest zablokowany.${skippedDetails ? ` ${skippedDetails}.` : ""}`;
       } else if (preparedRecords.length === 0) {
-        statusText.textContent = "Nie znaleziono poprawnych rekordów.";
-      } else if (firestoreRecordCount > MAX_BATCH_SIZE) {
-        statusText.textContent = `Jednorazowy import może zawierać maksymalnie ${MAX_BATCH_SIZE} rekordów.`;
+        statusText.textContent = `Nie znaleziono poprawnych rekordów.${skippedDetails ? ` ${skippedDetails}.` : ""}`;
       } else {
-        statusText.textContent = `Gotowe: ${firestoreRecordCount} rekordów w kolekcji "${getTargetCollectionName()}" z ${preparedRecords.length} wierszy. Duplikaty czasu zostaną zaimportowane osobno.`;
+        statusText.textContent = `Gotowe: ${firestoreRecordCount} rekordów w kolekcjach "${targetCollections}" z ${preparedRecords.length} wierszy; zapis w ${batchCount} partiach.${skippedDetails ? ` ${skippedDetails}.` : ""} Duplikaty czasu zostaną zaimportowane osobno.`;
       }
-    }
-
-    function getTargetCollectionName() {
-      return importType.value === "blood_pressure" ? BLOOD_PRESSURE_COLLECTION_NAME : COLLECTION_NAME;
     }
 
     prepareButton.addEventListener("click", preparePreview);
@@ -685,8 +768,8 @@
         sourceData.placeholder = "data i godzina    waga (kg)    waga skorygowana (kg)\n2026-12-20 13:44:00    91,5    91,0";
       } else if (importType.value === "blood_pressure") {
         importHeading.textContent = "Import ciśnienia krwi";
-        formatDescription.textContent = "Wklej kolumny oddzielone tabulatorami: Data, Godzina, skurczowe, rozkurczowe, tętno, objawy, spożyto, TruRead, nieregularne bicie serca, ruch ciała, instrukcja mankietu, wskaźnik pozycji, tryb, numer błędu, AFib, urządzenie, notatki.";
-        formatNote.textContent = `Ciśnienie zapisuje się w osobnej kolekcji ${BLOOD_PRESSURE_COLLECTION_NAME}; data w formacie „24 lis 2026”. Wymagane są dodatnie, całkowite wartości skurczowego, rozkurczowego i tętna. Pozostałe kolumny są opcjonalnymi metadanymi.`;
+        formatDescription.textContent = "Wklej cały eksport: sekcję ciśnienia oraz obie sekcje wagi. Wiersze są rozpoznawane po nagłówkach.";
+        formatNote.textContent = `Ciśnienie trafi do ${BLOOD_PRESSURE_COLLECTION_NAME}, a obie tabele wagi do ${COLLECTION_NAME}. Wiersze błędu urządzenia (-2147483648) są pomijane. Dwie tabele wagi mogą zawierać te same pomiary; oba zestawy zostaną zaimportowane.`;
         sourceData.placeholder = "Data\tGodzina\tSkurczowe\tRozkurczowe\tTętno\tObjawy\tSpożyto\tTruRead\tNieregularne bicie\tRuch ciała\tInstrukcja mankietu\tWskaźnik pozycji\tTryb pomiaru\tNumer błędu\tMożliwe AFib\tUrządzenie\tNotatki\n24 lis 2026\t18:01\t144\t96\t80\t-\t-\t-\t\t\tNie\tOK\tZbyt wysoka\t\t\tNightView\t-";
       } else {
         importHeading.textContent = "Import płynów i bilansu";
@@ -707,8 +790,9 @@
     importButton.addEventListener("click", async () => {
       if (!auth.currentUser || !preparedRecords.length || hasParseErrors || isImporting) return;
       const firestoreRecords = preparedRecords.flatMap(toFirestoreRecords);
-      const targetCollectionName = getTargetCollectionName();
-      if (!window.confirm(`Zaimportować ${firestoreRecords.length} rekordów do kolekcji "${targetCollectionName}"?`)) return;
+      const targetCollectionNames = [...new Set(firestoreRecords.map(record => record.collectionName))].join(", ");
+      const batchCount = Math.ceil(firestoreRecords.length / MAX_BATCH_SIZE);
+      if (!window.confirm(`Zaimportować ${firestoreRecords.length} rekordów do kolekcji "${targetCollectionNames}" w ${batchCount} partiach?`)) return;
 
       isImporting = true;
       importButton.disabled = true;
@@ -716,24 +800,38 @@
       importType.disabled = true;
       sourceData.disabled = true;
       statusText.textContent = "Zapisywanie rekordów w Firestore...";
+      let committedRecordCount = 0;
       try {
-        const batch = writeBatch(db);
-        const collectionRef = collection(db, getTargetCollectionName());
-        firestoreRecords.forEach(record => {
-          batch.set(doc(collectionRef), record);
-        });
-        await batch.commit();
+        for (let offset = 0; offset < firestoreRecords.length; offset += MAX_BATCH_SIZE) {
+          const batchRecords = firestoreRecords.slice(offset, offset + MAX_BATCH_SIZE);
+          const batch = writeBatch(db);
+          batchRecords.forEach(record => {
+            batch.set(doc(collection(db, record.collectionName)), record.data);
+          });
+          await batch.commit();
+          committedRecordCount += batchRecords.length;
+          statusText.textContent = `Zapisano ${committedRecordCount} z ${firestoreRecords.length} rekordów...`;
+        }
         const importedCount = firestoreRecords.length;
         sourceData.value = "";
         preparedRecords = [];
         previewSection.classList.add("hidden");
         previewTbody.replaceChildren();
         jsonOutput.textContent = "";
-        statusText.textContent = `Zaimportowano ${importedCount} rekordów do kolekcji "${targetCollectionName}".`;
+        const skippedDetails = [
+          skippedRowCounts.deviceErrors
+            ? `Pominięto ${skippedRowCounts.deviceErrors} nieprawidłowych pomiarów urządzenia`
+            : "",
+          skippedRowCounts.otherSections
+            ? `pominięto ${skippedRowCounts.otherSections} wierszy spoza obsługiwanych sekcji`
+            : ""
+        ].filter(Boolean).join("; ");
+        statusText.textContent = `Zaimportowano ${importedCount} rekordów do kolekcji "${targetCollectionNames}".${skippedDetails ? ` ${skippedDetails}.` : ""}`;
       } catch (error) {
-        statusText.textContent = `Import nie powiódł się: ${error.message}`;
-        importButton.disabled = !auth.currentUser || !preparedRecords.length || hasParseErrors ||
-          preparedRecords.flatMap(toFirestoreRecords).length > MAX_BATCH_SIZE;
+        statusText.textContent = committedRecordCount
+          ? `Import przerwany: ${error.message}. Zapisano ${committedRecordCount} z ${firestoreRecords.length}; nie ponawiaj całego pliku, bo powstaną duplikaty.`
+          : `Import nie powiódł się: ${error.message}`;
+        importButton.disabled = Boolean(committedRecordCount) || !auth.currentUser || !preparedRecords.length || hasParseErrors;
       } finally {
         isImporting = false;
         prepareButton.disabled = false;
