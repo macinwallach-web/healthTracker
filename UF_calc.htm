@@ -103,6 +103,31 @@
         </article>
       </section>
 
+      <section class="space-y-3">
+        <div>
+          <h3 class="text-sm font-semibold text-white">Masa wybranego okresu względem średnich</h3>
+          <p class="text-xs text-slate-400 mt-1">Delta = średnia masa w wybranym okresie minus średnia z ostatnich 7 lub 30 dni.</p>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <article class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+            <p class="text-xs text-slate-400">Średnia — wybrany okres</p>
+            <p id="weight-period-average" class="mt-2 text-xl font-semibold text-white">—</p>
+            <p id="weight-period-count" class="mt-1 text-xs text-slate-500">0 pomiarów</p>
+          </article>
+          <article class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+            <p class="text-xs text-slate-400">Delta względem 7 dni</p>
+            <p id="weight-week-delta" class="mt-2 text-xl font-semibold text-sky-300">—</p>
+            <p id="weight-week-average" class="mt-1 text-xs text-slate-500">Średnia 7 dni: —</p>
+          </article>
+          <article class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+            <p class="text-xs text-slate-400">Delta względem 30 dni</p>
+            <p id="weight-month-delta" class="mt-2 text-xl font-semibold text-violet-300">—</p>
+            <p id="weight-month-average" class="mt-1 text-xs text-slate-500">Średnia 30 dni: —</p>
+          </article>
+        </div>
+        <p id="weight-average-status" class="text-xs text-slate-500"></p>
+      </section>
+
       <p class="rounded-xl border border-amber-900/60 bg-amber-950/30 p-4 text-sm text-amber-100">
         To orientacyjny bilans zapisanych danych, nie zalecenie ani dawka UF do ustawienia. Zmiana masy i ciśnienie są pokazane oddzielnie jako kontekst; nie są używane do automatycznej korekty UF. Decyzję o terapii podejmuj z personelem prowadzącym.
       </p>
@@ -137,8 +162,13 @@
     const periodEndInput = document.getElementById("period-end");
     const numberFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 });
     const integerFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 0 });
+    const weightFormat = new Intl.NumberFormat("pl-PL", { minimumFractionDigits: 3, maximumFractionDigits: 3 });
     let unsubscribePeriod = null;
+    let unsubscribeWeightBaseline = null;
     let unsubscribePressure = null;
+    let periodWeightEntries = [];
+    let rollingWeightEntries = [];
+    let weightBaselineEnd = new Date();
 
     function toLocalDateTimeInput(date) {
       const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
@@ -153,6 +183,19 @@
       const formatted = numberFormat.format(Math.abs(value));
       const sign = value > 0 ? "+" : value < 0 ? "−" : "";
       return `${sign}${formatted}${suffix}`;
+    }
+
+    function formatWeight(value) {
+      return `${weightFormat.format(value)} kg`;
+    }
+
+    function formatWeightDelta(value) {
+      const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+      return `${sign}${weightFormat.format(Math.abs(value))} kg (${sign}${integerFormat.format(Math.round(Math.abs(value) * 1000))} g)`;
+    }
+
+    function average(values) {
+      return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
     }
 
     function parseTimestamp(data) {
@@ -173,6 +216,36 @@
         const value = Number(record.data[field]);
         return sum + (Number.isFinite(value) ? value : 0);
       }, 0);
+    }
+
+    function updateWeightComparisons() {
+      const periodAverage = average(periodWeightEntries.map(entry => entry.weightKg));
+      const weekStart = new Date(weightBaselineEnd.getTime() - 7 * 24 * 60 * 60 * 1000);
+      const monthStart = new Date(weightBaselineEnd.getTime() - 30 * 24 * 60 * 60 * 1000);
+      const weekWeights = rollingWeightEntries
+        .filter(entry => entry.recordedAt >= weekStart && entry.recordedAt <= weightBaselineEnd)
+        .map(entry => entry.weightKg);
+      const monthWeights = rollingWeightEntries
+        .filter(entry => entry.recordedAt >= monthStart && entry.recordedAt <= weightBaselineEnd)
+        .map(entry => entry.weightKg);
+      const weekAverage = average(weekWeights);
+      const monthAverage = average(monthWeights);
+
+      document.getElementById("weight-period-average").textContent =
+        periodAverage === null ? "Brak danych" : formatWeight(periodAverage);
+      document.getElementById("weight-period-count").textContent = `${periodWeightEntries.length} pomiarów`;
+      document.getElementById("weight-week-average").textContent =
+        `Średnia 7 dni: ${weekAverage === null ? "brak danych" : formatWeight(weekAverage)} (${weekWeights.length} pom.)`;
+      document.getElementById("weight-month-average").textContent =
+        `Średnia 30 dni: ${monthAverage === null ? "brak danych" : formatWeight(monthAverage)} (${monthWeights.length} pom.)`;
+      document.getElementById("weight-week-delta").textContent =
+        periodAverage === null || weekAverage === null
+          ? "Brak danych"
+          : formatWeightDelta(periodAverage - weekAverage);
+      document.getElementById("weight-month-delta").textContent =
+        periodAverage === null || monthAverage === null
+          ? "Brak danych"
+          : formatWeightDelta(periodAverage - monthAverage);
     }
 
     function renderBalance(snapshot, start, end) {
@@ -219,7 +292,7 @@
       document.getElementById("uf-count").textContent = `${ufEntries.length} wpisów`;
       document.getElementById("net-balance").textContent = formatMl(netBalance);
 
-      const weightEntries = entries.filter(entry => entry.eventType === "patient_weight")
+      periodWeightEntries = entries.filter(entry => entry.eventType === "patient_weight")
         .map(entry => ({
           recordedAt: entry.recordedAt,
           weightKg: Number(entry.data.weight_kg ?? entry.data.weight)
@@ -228,16 +301,17 @@
         .sort((a, b) => a.recordedAt - b.recordedAt);
       const weightDeltaElement = document.getElementById("weight-delta");
       const weightDetailElement = document.getElementById("weight-detail");
-      if (weightEntries.length >= 2) {
-        const first = weightEntries[0];
-        const last = weightEntries[weightEntries.length - 1];
+      if (periodWeightEntries.length >= 2) {
+        const first = periodWeightEntries[0];
+        const last = periodWeightEntries[periodWeightEntries.length - 1];
         const deltaKg = last.weightKg - first.weightKg;
         weightDeltaElement.textContent = `${formatSigned(deltaKg, " kg")} / ${formatSigned(Math.round(deltaKg * 1000), " ml eq.")}`;
-        weightDetailElement.textContent = `${first.recordedAt.toLocaleString("pl-PL")} → ${last.recordedAt.toLocaleString("pl-PL")} (${weightEntries.length} pomiary).`;
+        weightDetailElement.textContent = `${first.recordedAt.toLocaleString("pl-PL")} → ${last.recordedAt.toLocaleString("pl-PL")} (${periodWeightEntries.length} pomiary).`;
       } else {
         weightDeltaElement.textContent = "Za mało pomiarów";
         weightDetailElement.textContent = "Do porównania potrzeba co najmniej dwóch pomiarów masy pacjenta w wybranym okresie.";
       }
+      updateWeightComparisons();
 
       statusText.textContent = `Okres ${start.toLocaleString("pl-PL")} – ${end.toLocaleString("pl-PL")}; bilans obliczono z ${entries.length} zapisów.`;
     }
@@ -315,6 +389,35 @@
       );
     }
 
+    function listenForWeightBaseline() {
+      if (unsubscribeWeightBaseline) unsubscribeWeightBaseline();
+      weightBaselineEnd = new Date();
+      const baselineStart = new Date(weightBaselineEnd.getTime() - 30 * 24 * 60 * 60 * 1000);
+      const q = query(
+        collection(db, DATA_COLLECTION),
+        where("recorded_at", ">=", Timestamp.fromDate(baselineStart)),
+        where("recorded_at", "<=", Timestamp.fromDate(weightBaselineEnd))
+      );
+      unsubscribeWeightBaseline = onSnapshot(q, snapshot => {
+        rollingWeightEntries = snapshot.docs.map(document => {
+          const data = document.data();
+          const recordedAt = parseTimestamp(data);
+          const weightKg = Number(data.weight_kg ?? data.weight);
+          if (data.event_type !== "patient_weight" || !recordedAt ||
+              !Number.isFinite(weightKg) || weightKg <= 0) return null;
+          return { recordedAt, weightKg };
+        }).filter(entry => entry !== null);
+        document.getElementById("weight-average-status").textContent =
+          "Średnie 7/30 dni liczone do chwili załadowania danych.";
+        updateWeightComparisons();
+      }, error => {
+        rollingWeightEntries = [];
+        document.getElementById("weight-average-status").textContent =
+          `Błąd odczytu średnich masy: ${error.message}`;
+        updateWeightComparisons();
+      });
+    }
+
     const now = new Date();
     const weekAgo = new Date(now);
     weekAgo.setDate(weekAgo.getDate() - 7);
@@ -349,14 +452,19 @@
         loginSection.classList.add("hidden");
         dashboardSection.classList.remove("hidden");
         listenForPeriod();
+        listenForWeightBaseline();
         listenForPressure();
       } else {
         loginSection.classList.remove("hidden");
         dashboardSection.classList.add("hidden");
         if (unsubscribePeriod) unsubscribePeriod();
+        if (unsubscribeWeightBaseline) unsubscribeWeightBaseline();
         if (unsubscribePressure) unsubscribePressure();
         unsubscribePeriod = null;
+        unsubscribeWeightBaseline = null;
         unsubscribePressure = null;
+        periodWeightEntries = [];
+        rollingWeightEntries = [];
       }
     });
   </script>
