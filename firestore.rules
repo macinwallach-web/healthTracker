@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function verifiedAdmin() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == "chajtek@wp.pl";
+    }
+
+    function verifiedAllowedDomain() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.matches("^[^@]+@umw\\.edu\\.pl$");
+    }
+
+    function approvedAccount() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/access_requests/$(request.auth.uid))
+        && get(/databases/$(database)/documents/access_requests/$(request.auth.uid)).data.status == "approved";
+    }
+
+    function mayUseAppData() {
+      return verifiedAdmin() || verifiedAllowedDomain() || approvedAccount();
+    }
+
+    match /weights/{document=**} {
+      allow read, write: if mayUseAppData();
+    }
+
+    match /weight_records/{document=**} {
+      allow read, write: if mayUseAppData();
+    }
+
+    match /blood_pressure/{document=**} {
+      allow read, write: if mayUseAppData();
+    }
+
+    match /access_requests/{uid} {
+      allow read: if verifiedAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if verifiedAdmin() || (
+        signedIn()
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.resource.data.keys().hasAll(["email", "status", "created_at"])
+        && request.resource.data.keys().hasOnly(["email", "status", "created_at"])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.status == "pending"
+        && request.resource.data.created_at is timestamp
+      );
+      allow update: if verifiedAdmin()
+        && request.resource.data.status in ["approved", "rejected"]
+        && request.resource.data.reviewed_at is timestamp
+        && request.resource.data.reviewed_by == request.auth.token.email
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(["status", "reviewed_at", "reviewed_by"]);
+      allow delete: if verifiedAdmin();
+    }
+  }
+}

@@ -349,6 +349,8 @@
       <a href="edit.htm">Edycja</a>
       <a href="import.htm">Import</a>
       <a href="fluids.htm">Płyny</a>
+      <a href="signup.htm">Rejestracja</a>
+      <a href="admin.htm">Administracja</a>
     </div>
   </nav>
 
@@ -433,6 +435,7 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import { getFirestore, collection, query, orderBy, limit, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getAccessMessage, setAccessMessage } from "./auth-access.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
@@ -475,8 +478,16 @@
 
     document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
 
-    onAuthStateChanged(auth, (user) => {
+    onAuthStateChanged(auth, async (user) => {
       if (user) {
+        const accessMessage = await getAccessMessage(user, db);
+        if (auth.currentUser?.uid !== user.uid) return;
+        if (accessMessage) {
+          setAccessMessage(accessMessage);
+          await signOut(auth);
+          return;
+        }
+        setAccessMessage("");
         loginSection.style.display = "none";
         reportSection.style.display = "block";
         startListeningToFirestore();

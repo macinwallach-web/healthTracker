@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PD Monitor — Administracja kontami</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+  <header class="border-b border-slate-800 bg-slate-900/80">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-semibold text-white">PD Monitor</h1>
+        <p class="text-xs text-slate-400">Administracja dostępem</p>
+      </div>
+      <nav class="flex flex-wrap gap-1 text-xs" aria-label="Nawigacja stron">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Panel</a>
+        <a href="stats.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Statystyki</a>
+        <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Symulacja</a>
+        <a href="weight.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Waga</a>
+        <a href="cisnienie.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Ciśnienie</a>
+        <a href="cisnienie_hd.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Ciśnienie HD</a>
+        <a href="cisnienie_dzien.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Ciśnienie — doba</a>
+        <a href="UF_calc.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Bilans UF</a>
+        <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Raport</a>
+        <a href="urine.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Dobowy mocz</a>
+        <a href="edit.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Edycja</a>
+        <a href="import.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Import</a>
+        <a href="fluids.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Płyny</a>
+        <a href="signup.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Rejestracja</a>
+        <a href="admin.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white" aria-current="page">Administracja</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <section id="login-section" class="max-w-md mx-auto mt-12 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl hidden">
+      <h2 class="text-xl font-semibold text-white mb-1">Logowanie administratora</h2>
+      <form id="login-form" class="space-y-4 mt-5">
+        <div>
+          <label for="email-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Email</label>
+          <input type="email" id="email-input" required autocomplete="username" class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100" />
+        </div>
+        <div>
+          <label for="password-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Hasło</label>
+          <input type="password" id="password-input" required autocomplete="current-password" class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100" />
+        </div>
+        <p id="login-error" class="hidden text-sm text-rose-400"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium">Zaloguj</button>
+      </form>
+    </section>
+
+    <section id="admin-section" class="hidden space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-semibold text-white">Prośby o dostęp</h2>
+          <p class="text-sm text-slate-400 mt-1">Zweryfikowane konta @umw.edu.pl są dopuszczane automatycznie.</p>
+        </div>
+        <button id="logout-btn" class="px-3 py-2 text-xs rounded-lg bg-slate-800 hover:bg-slate-700">Wyloguj</button>
+      </div>
+      <p id="admin-status" class="text-sm text-slate-400" role="status">Ładowanie próśb...</p>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                <th class="py-3 px-4">Email</th>
+                <th class="py-3 px-4">UID</th>
+                <th class="py-3 px-4">Data prośby</th>
+                <th class="py-3 px-4">Decyzja</th>
+              </tr>
+            </thead>
+            <tbody id="requests-tbody" class="divide-y divide-slate-800/70 text-sm">
+              <tr><td colspan="4" class="py-6 text-center text-slate-500">Ładowanie...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+        <h3 class="text-sm font-semibold text-white">Dodaj istniejące konto</h3>
+        <p class="text-xs text-slate-400">Dla kont, które nie złożyły prośby, np. konta urządzenia. UID znajdziesz w Firebase Authentication.</p>
+        <form id="manual-approve-form" class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <label class="text-xs text-slate-400">
+            UID Firebase
+            <input id="manual-uid" required class="block w-full mt-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100" />
+          </label>
+          <label class="text-xs text-slate-400">
+            Email konta
+            <input id="manual-email" type="email" required class="block w-full mt-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100" />
+          </label>
+          <button type="submit" class="self-end px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-sm">Zezwól</button>
+        </form>
+      </section>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, query, where, onSnapshot, doc, getDoc, setDoc, updateDoc, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
+      authDomain: "healthtracker-b7c01.firebaseapp.com",
+      projectId: "healthtracker-b7c01",
+      storageBucket: "healthtracker-b7c01.firebasestorage.app",
+      messagingSenderId: "907017911490",
+      appId: "1:907017911490:web:0692513b3ac12491368f5b"
+    };
+    const ADMIN_EMAIL = "chajtek@wp.pl";
+    const REQUESTS_COLLECTION = "access_requests";
+    const auth = getAuth(initializeApp(firebaseConfig));
+    const db = getFirestore();
+    const loginSection = document.getElementById("login-section");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const adminSection = document.getElementById("admin-section");
+    const adminStatus = document.getElementById("admin-status");
+    const requestsTbody = document.getElementById("requests-tbody");
+    let unsubscribeRequests = null;
+    let activeAdmin = null;
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    function showLoginError(message) {
+      loginError.textContent = message;
+      loginError.classList.remove("hidden");
+    }
+
+    function renderRequests(snapshot) {
+      requestsTbody.innerHTML = snapshot.docs.length
+        ? snapshot.docs.map(request => {
+          const data = request.data();
+          const createdAt = data.created_at?.toDate
+            ? data.created_at.toDate().toLocaleString("pl-PL")
+            : "—";
+          return `
+            <tr>
+              <td class="py-3 px-4">${escapeHtml(data.email ?? "Brak emaila")}</td>
+              <td class="py-3 px-4 font-mono text-xs">${escapeHtml(request.id)}</td>
+              <td class="py-3 px-4">${escapeHtml(createdAt)}</td>
+              <td class="py-3 px-4">
+                <div class="flex gap-2">
+                  <button type="button" data-uid="${escapeHtml(request.id)}" data-status="approved" class="rounded bg-emerald-700 hover:bg-emerald-600 px-2 py-1 text-xs">Akceptuj</button>
+                  <button type="button" data-uid="${escapeHtml(request.id)}" data-status="rejected" class="rounded bg-rose-900 hover:bg-rose-800 px-2 py-1 text-xs">Odrzuć</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join("")
+        : `<tr><td colspan="4" class="py-6 text-center text-slate-500">Brak oczekujących próśb.</td></tr>`;
+      adminStatus.textContent = `${snapshot.size} oczekujących próśb.`;
+    }
+
+    function listenForRequests() {
+      if (unsubscribeRequests) unsubscribeRequests();
+      const pendingQuery = query(
+        collection(db, REQUESTS_COLLECTION),
+        where("status", "==", "pending")
+      );
+      unsubscribeRequests = onSnapshot(pendingQuery, renderRequests, error => {
+        adminStatus.textContent = `Błąd odczytu próśb: ${error.message}`;
+      });
+    }
+
+    requestsTbody.addEventListener("click", async event => {
+      const button = event.target.closest("button[data-uid][data-status]");
+      if (!button || !activeAdmin) return;
+      button.disabled = true;
+      try {
+        await updateDoc(doc(db, REQUESTS_COLLECTION, button.dataset.uid), {
+          status: button.dataset.status,
+          reviewed_at: Timestamp.now(),
+          reviewed_by: activeAdmin.email
+        });
+        adminStatus.textContent = `Zaktualizowano dostęp dla ${button.dataset.uid}.`;
+      } catch (error) {
+        adminStatus.textContent = `Nie udało się zmienić dostępu: ${error.message}`;
+        button.disabled = false;
+      }
+    });
+
+    document.getElementById("manual-approve-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      if (!activeAdmin) return;
+      const uid = document.getElementById("manual-uid").value.trim();
+      const email = document.getElementById("manual-email").value.trim();
+      const now = Timestamp.now();
+      try {
+        const requestRef = doc(db, REQUESTS_COLLECTION, uid);
+        const existingRequest = await getDoc(requestRef);
+        if (existingRequest.exists()) {
+          await updateDoc(requestRef, {
+            status: "approved",
+            reviewed_at: now,
+            reviewed_by: activeAdmin.email
+          });
+        } else {
+          await setDoc(requestRef, {
+            email,
+            status: "approved",
+            created_at: now,
+            reviewed_at: now,
+            reviewed_by: activeAdmin.email
+          });
+        }
+        adminStatus.textContent = `Zezwolono na dostęp dla ${email}.`;
+        event.target.reset();
+      } catch (error) {
+        adminStatus.textContent = `Nie udało się dodać konta: ${error.message}`;
+      }
+    });
+
+    loginForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      loginError.classList.add("hidden");
+      try {
+        await signInWithEmailAndPassword(
+          auth,
+          document.getElementById("email-input").value.trim(),
+          document.getElementById("password-input").value
+        );
+      } catch (error) {
+        showLoginError(`Błąd logowania: ${error.message}`);
+      }
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+    onAuthStateChanged(auth, async user => {
+      if (unsubscribeRequests) {
+        unsubscribeRequests();
+        unsubscribeRequests = null;
+      }
+      if (!user) {
+        activeAdmin = null;
+        adminSection.classList.add("hidden");
+        loginSection.classList.remove("hidden");
+        return;
+      }
+
+      loginSection.classList.add("hidden");
+      adminSection.classList.add("hidden");
+      try {
+        await user.reload();
+        await user.getIdToken(true);
+      } catch (error) {
+        showLoginError(`Nie udało się sprawdzić administratora: ${error.message}`);
+        loginSection.classList.remove("hidden");
+        await signOut(auth);
+        return;
+      }
+      if (auth.currentUser?.uid !== user.uid) return;
+      if (user.email?.toLowerCase() !== ADMIN_EMAIL || !user.emailVerified) {
+        showLoginError("Panel dostępny wyłącznie dla zweryfikowanego konta administratora.");
+        loginSection.classList.remove("hidden");
+        await signOut(auth);
+        return;
+      }
+      activeAdmin = user;
+      adminSection.classList.remove("hidden");
+      listenForRequests();
+    });
+  </script>
+</body>
+</html>

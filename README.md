@@ -67,8 +67,9 @@ Każdy zapis trafia do kolekcji zdefiniowanej w `COLLECTION` (domyślnie `weight
   "flow_rate_g_min": 165.1,
   "recorded_at": "2026-11-24T06:30:00Z"
 }
+```
 
-Konfiguracja i wdrożenie
+## Konfiguracja i wdrożenie
 1. Firmware (M5Stack)
 
     Otwórz projekt w Arduino IDE / PlatformIO z zainstalowaną biblioteką M5Stack.
@@ -89,19 +90,13 @@ Konfiguracja i wdrożenie
 
 2. Firebase Firestore i Authentication
 
-    W konsoli Firebase włącz Authentication → Sign-in method → Email/Password i utwórz konto urządzenia/pacjenta.
+    W konsoli Firebase włącz Authentication → Sign-in method → Email/Password.
 
-    W Firestore Database → Rules ustaw reguły dostępu dla zalogowanych użytkowników:
-    JavaScript
+    Konta zakłada się przez `signup.htm`. Zweryfikowane adresy `@umw.edu.pl` uzyskują dostęp automatycznie. Pozostałe zweryfikowane konta proszą o dostęp przy pierwszym logowaniu; administrator `chajtek@wp.pl` akceptuje je w `admin.htm`. Konto administratora również musi mieć zweryfikowany adres e-mail.
 
-    rules_version = '2';
-    service cloud.firestore {
-      match /databases/{database}/documents {
-        match /{document=**} {
-          allow read, write: if request.auth != null;
-        }
-      }
-    }
+    Przed wdrożeniem reguł sprawdź UID konta urządzenia oraz innych istniejących kont spoza domeny i dodaj je w panelu administracyjnym. W przeciwnym razie urządzenie może utracić możliwość zapisu do Firestore.
+
+    Następnie w konsoli Firebase otwórz Firestore Database → Rules, wklej zawartość pliku `firestore.rules` i opublikuj. Te reguły ograniczają dostęp do kolekcji `weights`, `weight_records` i `blood_pressure`, a kolejkę próśb chronią uprawnieniami administratora. Kontrola w stronach WWW poprawia komunikaty, ale dopiero opublikowane reguły egzekwują dostęp po stronie serwera. Nie zastępuj ich regułą dopuszczającą wszystkich zalogowanych użytkowników.
 
 3. Hosting WWW (GitHub Actions → Firebase Hosting)
 

@@ -28,6 +28,8 @@
         <a href="fluids.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Płyny</a>
         <a href="edit.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Edycja</a>
         <a href="import.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Import</a>
+        <a href="signup.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Rejestracja</a>
+        <a href="admin.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Administracja</a>
       </nav>
     </div>
   </header>
@@ -134,6 +136,7 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import { getFirestore, collection, query, where, Timestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getAccessMessage, setAccessMessage } from "./auth-access.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
@@ -438,8 +441,16 @@
     });
 
     document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
-    onAuthStateChanged(auth, user => {
+    onAuthStateChanged(auth, async user => {
       if (user) {
+        const accessMessage = await getAccessMessage(user, db);
+        if (auth.currentUser?.uid !== user.uid) return;
+        if (accessMessage) {
+          setAccessMessage(accessMessage);
+          await signOut(auth);
+          return;
+        }
+        setAccessMessage("");
         loginSection.classList.add("hidden");
         dashboardSection.classList.remove("hidden");
         listenForRecords();
