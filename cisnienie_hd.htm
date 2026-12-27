@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PD Monitor — Ciśnienie HD</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white">PD Monitor</h1>
+        <p class="text-xs text-slate-400">Wieczorne ciśnienie w dniach dializy i bez dializy</p>
+      </div>
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800 text-xs" aria-label="Nawigacja stron">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Panel</a>
+        <a href="cisnienie.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Ciśnienie</a>
+        <a href="cisnienie_hd.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Ciśnienie HD</a>
+        <a href="import.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Import</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <section id="login-section" class="max-w-md mx-auto mt-12 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+      <h2 class="text-xl font-semibold text-white mb-1">Dostęp do pomiarów ciśnienia</h2>
+      <p class="text-sm text-slate-400 mb-6">Zaloguj się kontem Firebase, aby wyświetlić statystyki.</p>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="email-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Email</label>
+          <input type="email" id="email-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="pacjent@example.com" />
+        </div>
+        <div>
+          <label for="password-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Hasło</label>
+          <input type="password" id="password-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="••••••••" />
+        </div>
+        <p id="login-error" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">Zaloguj</button>
+      </form>
+    </section>
+
+    <section id="dashboard-section" class="hidden space-y-6">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-semibold text-white">Ciśnienie od 17:00 do 21:00</h2>
+          <p class="text-sm text-slate-400 mt-1">Średnie dzienne dla poniedziałku–środy (dni dializy) i czwartku–niedzieli (bez dializy).</p>
+        </div>
+        <div class="flex flex-wrap items-end gap-3">
+          <label class="text-xs text-slate-400">
+            Zakres
+            <select id="range-select" class="block mt-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100">
+              <option value="30">Ostatnie 30 dni</option>
+              <option value="90" selected>Ostatnie 90 dni</option>
+              <option value="365">Ostatni rok</option>
+              <option value="all">Cała historia</option>
+            </select>
+          </label>
+          <label class="text-xs text-slate-400">
+            Wykres
+            <select id="metric-select" class="block mt-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100">
+              <option value="systolic">Skurczowe (mmHg)</option>
+              <option value="diastolic">Rozkurczowe (mmHg)</option>
+              <option value="pulse">Tętno (uderzeń/min)</option>
+            </select>
+          </label>
+          <button id="logout-btn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Wyloguj</button>
+        </div>
+      </div>
+
+      <p id="status-text" class="text-xs text-slate-400" role="status">Ładowanie pomiarów...</p>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <h3 id="chart-title" class="text-sm font-semibold text-white mb-1">Ciśnienie skurczowe 17:00–21:00</h3>
+        <p class="text-xs text-slate-400 mb-4">Linie przerywane pokazują osobny trend dla każdej grupy dni.</p>
+        <div class="h-[28rem]"><canvas id="pressure-chart"></canvas></div>
+      </section>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800">
+          <h3 class="text-sm font-semibold text-white">Podsumowanie pomiarów wieczornych</h3>
+          <p class="text-xs text-slate-400 mt-1">Średnie obejmują wszystkie pomiary z wybranego zakresu, wykonane od 17:00 włącznie do 21:00 wyłącznie.</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-900/50">
+                <th class="py-3 px-4">Grupa dni</th>
+                <th class="py-3 px-4">Skurczowe (mmHg)</th>
+                <th class="py-3 px-4">Rozkurczowe (mmHg)</th>
+                <th class="py-3 px-4">Tętno (/min)</th>
+                <th class="py-3 px-4">Liczba pomiarów</th>
+              </tr>
+            </thead>
+            <tbody id="summary-tbody" class="divide-y divide-slate-800/70 text-sm"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, query, where, Timestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
+      authDomain: "healthtracker-b7c01.firebaseapp.com",
+      projectId: "healthtracker-b7c01",
+      storageBucket: "healthtracker-b7c01.firebasestorage.app",
+      messagingSenderId: "907017911490",
+      appId: "1:907017911490:web:0692513b3ac12491368f5b"
+    };
+
+    const COLLECTION_NAME = "blood_pressure";
+    const GROUPS = [
+      { key: "dialysis", label: "Dializa (poniedziałek–środa)", color: "#38bdf8" },
+      { key: "no_dialysis", label: "Bez dializy (czwartek–niedziela)", color: "#fbbf24" }
+    ];
+    const METRICS = {
+      systolic: { field: "systolic", label: "Ciśnienie skurczowe", unit: "mmHg" },
+      diastolic: { field: "diastolic", label: "Ciśnienie rozkurczowe", unit: "mmHg" },
+      pulse: { field: "pulse", label: "Tętno", unit: "uderzeń/min" }
+    };
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const loginSection = document.getElementById("login-section");
+    const dashboardSection = document.getElementById("dashboard-section");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const statusText = document.getElementById("status-text");
+    const rangeSelect = document.getElementById("range-select");
+    const metricSelect = document.getElementById("metric-select");
+    const summaryTbody = document.getElementById("summary-tbody");
+    const numberFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 });
+    let unsubscribeSnapshot = null;
+    let pressureChart = null;
+    let currentRecords = [];
+
+    function dateKey(date) {
+      return date.toLocaleDateString("sv-SE");
+    }
+
+    function parseDateKey(key) {
+      const [year, month, day] = key.split("-").map(Number);
+      return new Date(year, month - 1, day);
+    }
+
+    function average(values) {
+      return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+    }
+
+    function formatValue(value) {
+      return value === null ? "—" : numberFormat.format(value);
+    }
+
+    function isEveningMeasurement(date) {
+      const minutes = date.getHours() * 60 + date.getMinutes();
+      return minutes >= 17 * 60 && minutes < 21 * 60;
+    }
+
+    function groupForDay(date) {
+      const weekday = date.getDay();
+      return weekday >= 1 && weekday <= 3 ? "dialysis" : "no_dialysis";
+    }
+
+    function linearTrend(values) {
+      const points = values.flatMap((value, index) =>
+        value === null ? [] : [{ x: index, y: value }]
+      );
+      if (points.length < 2) return values.map(() => null);
+      const meanX = average(points.map(point => point.x));
+      const meanY = average(points.map(point => point.y));
+      const denominator = points.reduce((sum, point) => sum + (point.x - meanX) ** 2, 0);
+      if (denominator === 0) return values.map(() => null);
+      const slope = points.reduce(
+        (sum, point) => sum + (point.x - meanX) * (point.y - meanY), 0
+      ) / denominator;
+      const intercept = meanY - slope * meanX;
+      return values.map((_, index) => intercept + slope * index);
+    }
+
+    function getRangeStart() {
+      const end = new Date();
+      end.setHours(0, 0, 0, 0);
+      end.setDate(end.getDate() + 1);
+      const start = new Date(end);
+      start.setDate(start.getDate() - (rangeSelect.value === "all" ? 30 : Number(rangeSelect.value)));
+      return start;
+    }
+
+    function getEveningRecords() {
+      return currentRecords.filter(record => isEveningMeasurement(record.recordedAt));
+    }
+
+    function renderSummary(records) {
+      summaryTbody.innerHTML = GROUPS.map(group => {
+        const groupRecords = records.filter(record => groupForDay(record.recordedAt) === group.key);
+        return `
+          <tr>
+            <td class="py-3 px-4 text-slate-200">${group.label}</td>
+            <td class="py-3 px-4 text-sky-300 font-mono">${formatValue(average(groupRecords.map(record => record.systolic)))}</td>
+            <td class="py-3 px-4 text-violet-300 font-mono">${formatValue(average(groupRecords.map(record => record.diastolic)))}</td>
+            <td class="py-3 px-4 text-emerald-300 font-mono">${formatValue(average(groupRecords.map(record => record.pulse)))}</td>
+            <td class="py-3 px-4 text-slate-300">${groupRecords.length}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderChart(records) {
+      const metric = METRICS[metricSelect.value] ?? METRICS.systolic;
+      const eveningRecords = records.filter(record => isEveningMeasurement(record.recordedAt));
+      const byDay = new Map();
+      eveningRecords.forEach(record => {
+        const day = dateKey(record.recordedAt);
+        if (!byDay.has(day)) byDay.set(day, { dialysis: [], no_dialysis: [] });
+        byDay.get(day)[groupForDay(record.recordedAt)].push(record);
+      });
+
+      const allDates = [...byDay.keys()].sort();
+      const start = rangeSelect.value === "all" && allDates.length
+        ? parseDateKey(allDates[0])
+        : getRangeStart();
+      const end = rangeSelect.value === "all" && allDates.length
+        ? parseDateKey(allDates[allDates.length - 1])
+        : new Date();
+      const labels = [];
+      const days = [];
+      const cursor = new Date(start);
+      cursor.setHours(0, 0, 0, 0);
+      end.setHours(0, 0, 0, 0);
+      while (cursor <= end) {
+        days.push(dateKey(cursor));
+        labels.push(cursor.toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit", year: "2-digit" }));
+        cursor.setDate(cursor.getDate() + 1);
+      }
+
+      const dailySeries = Object.fromEntries(GROUPS.map(group => [
+        group.key,
+        days.map(day => average((byDay.get(day)?.[group.key] ?? []).map(record => record[metric.field])))
+      ]));
+      const datasets = GROUPS.flatMap(group => [
+        {
+          label: group.label,
+          data: dailySeries[group.key],
+          borderColor: group.color,
+          backgroundColor: group.color,
+          pointRadius: 3,
+          pointHoverRadius: 5,
+          tension: 0.2,
+          spanGaps: false
+        },
+        {
+          label: `Trend — ${group.label}`,
+          data: linearTrend(dailySeries[group.key]),
+          borderColor: group.color,
+          backgroundColor: "transparent",
+          borderDash: [7, 5],
+          pointRadius: 0,
+          pointHoverRadius: 0,
+          tension: 0,
+          spanGaps: true
+        }
+      ]);
+
+      document.getElementById("chart-title").textContent = `${metric.label} 17:00–21:00`;
+      const options = {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: "nearest", intersect: false },
+        plugins: {
+          legend: { labels: { color: "#cbd5e1", usePointStyle: true } },
+          tooltip: {
+            callbacks: {
+              label: context => ` ${context.dataset.label}: ${formatValue(context.parsed.y)} ${metric.unit}`
+            }
+          }
+        },
+        scales: {
+          x: {
+            ticks: { color: "#94a3b8", autoSkip: true, maxTicksLimit: 14 },
+            grid: { color: "#1e293b" }
+          },
+          y: {
+            title: { display: true, text: metric.unit, color: "#94a3b8" },
+            ticks: { color: "#94a3b8" },
+            grid: { color: "#1e293b" }
+          }
+        }
+      };
+      if (!pressureChart) {
+        pressureChart = new Chart(document.getElementById("pressure-chart"), {
+          type: "line",
+          data: { labels, datasets },
+          options
+        });
+      } else {
+        pressureChart.data.labels = labels;
+        pressureChart.data.datasets = datasets;
+        pressureChart.options = options;
+        pressureChart.update();
+      }
+    }
+
+    function render(snapshot) {
+      currentRecords = snapshot.docs.map(document => {
+        const data = document.data();
+        const recordedAt = data.recorded_at?.toDate ? data.recorded_at.toDate() : null;
+        const systolic = Number(data.systolic_mmhg);
+        const diastolic = Number(data.diastolic_mmhg);
+        const pulse = Number(data.pulse_bpm);
+        if (!recordedAt || !Number.isFinite(systolic) || !Number.isFinite(diastolic) ||
+            !Number.isFinite(pulse) || systolic <= 0 || diastolic <= 0 || pulse <= 0) return null;
+        return { recordedAt, systolic, diastolic, pulse };
+      }).filter(record => record !== null);
+      const eveningRecords = getEveningRecords();
+      renderSummary(eveningRecords);
+      renderChart(currentRecords);
+      statusText.textContent = `Wczytano ${currentRecords.length} pomiarów; ${eveningRecords.length} wykonano w przedziale 17:00–21:00.`;
+    }
+
+    function listenForRecords() {
+      if (unsubscribeSnapshot) unsubscribeSnapshot();
+      const collectionRef = collection(db, COLLECTION_NAME);
+      let recordsQuery = query(collectionRef);
+      if (rangeSelect.value !== "all") {
+        const end = new Date();
+        end.setHours(0, 0, 0, 0);
+        end.setDate(end.getDate() + 1);
+        const start = new Date(end);
+        start.setDate(start.getDate() - Number(rangeSelect.value));
+        recordsQuery = query(
+          collectionRef,
+          where("recorded_at", ">=", Timestamp.fromDate(start)),
+          where("recorded_at", "<", Timestamp.fromDate(end))
+        );
+      }
+      statusText.textContent = "Ładowanie pomiarów...";
+      unsubscribeSnapshot = onSnapshot(recordsQuery, render, error => {
+        statusText.textContent = `Błąd odczytu Firestore: ${error.message}`;
+        summaryTbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-rose-400">Nie udało się odczytać pomiarów.</td></tr>`;
+      });
+    }
+
+    rangeSelect.addEventListener("change", () => {
+      if (auth.currentUser) listenForRecords();
+    });
+    metricSelect.addEventListener("change", () => renderChart(currentRecords));
+    loginForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      loginError.classList.add("hidden");
+      try {
+        await signInWithEmailAndPassword(
+          auth,
+          document.getElementById("email-input").value.trim(),
+          document.getElementById("password-input").value
+        );
+      } catch (error) {
+        loginError.textContent = `Błąd logowania: ${error.message}`;
+        loginError.classList.remove("hidden");
+      }
+    });
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+    onAuthStateChanged(auth, user => {
+      if (user) {
+        loginSection.classList.add("hidden");
+        dashboardSection.classList.remove("hidden");
+        listenForRecords();
+      } else {
+        loginSection.classList.remove("hidden");
+        dashboardSection.classList.add("hidden");
+        if (unsubscribeSnapshot) unsubscribeSnapshot();
+        unsubscribeSnapshot = null;
+        currentRecords = [];
+      }
+    });
+  </script>
+</body>
+</html>
