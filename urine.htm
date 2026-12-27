@@ -156,7 +156,7 @@
         responsive: true,
         maintainAspectRatio: false,
         plugins: {
-          legend: { display: false },
+          legend: { display: true, labels: { color: "#cbd5e1" } },
           tooltip: { callbacks: { label: context => ` ${formatMl(context.parsed.y)}` } }
         },
         scales: {
@@ -170,44 +170,53 @@
       };
     }
 
-    function updateChart(chart, canvasId, labels, values, label) {
+    function updateChart(chart, canvasId, labels, datasets) {
+      const chartDatasets = datasets.map(dataset => ({
+        ...dataset,
+        borderWidth: 1,
+        borderRadius: 4
+      }));
       if (!chart) {
         return new Chart(document.getElementById(canvasId), {
           type: "bar",
           data: {
             labels,
-            datasets: [{
-              label,
-              data: values,
-              backgroundColor: "rgba(56, 189, 248, 0.65)",
-              borderColor: "#38bdf8",
-              borderWidth: 1,
-              borderRadius: 4
-            }]
+            datasets: chartDatasets
           },
           options: chartOptions()
         });
       }
 
       chart.data.labels = labels;
-      chart.data.datasets[0].data = values;
+      chart.data.datasets = chartDatasets;
       chart.update();
       return chart;
     }
 
     function renderSamples(snapshot, selectedDay) {
-      const samples = snapshot.docs
-        .map(doc => {
+      const urineSamples = [];
+      const fluidSamples = [];
+      snapshot.docs.forEach(doc => {
           const record = doc.data();
           const timestamp = record.recorded_at?.toDate ? record.recorded_at.toDate() : null;
-          const volumeMl = Number(record.weight_g ?? Math.round(Number(record.weight_kg ?? record.weight ?? 0) * 1000));
-          if (record.event_type !== "urine" || !timestamp || !Number.isFinite(volumeMl) || volumeMl <= 0) return null;
-          return { timestamp, volumeMl, day: dateKey(timestamp) };
-        })
-        .filter(sample => sample !== null)
-        .sort((a, b) => a.timestamp - b.timestamp);
+          if (!timestamp) return;
 
-      const daySamples = samples.filter(sample => sample.day === selectedDay);
+          let sample = null;
+          if (record.event_type === "urine") {
+            const volumeMl = Number(record.weight_g ?? Math.round(Number(record.weight_kg ?? record.weight ?? 0) * 1000));
+            if (Number.isFinite(volumeMl) && volumeMl > 0) sample = { timestamp, volumeMl, day: dateKey(timestamp) };
+            if (sample) urineSamples.push(sample);
+          } else if (record.event_type === "fluid_balance") {
+            const volumeMl = Number(record.intake_ml);
+            if (Number.isFinite(volumeMl) && volumeMl > 0) sample = { timestamp, volumeMl, day: dateKey(timestamp) };
+            if (sample) fluidSamples.push(sample);
+          }
+        });
+      urineSamples.sort((a, b) => a.timestamp - b.timestamp);
+      fluidSamples.sort((a, b) => a.timestamp - b.timestamp);
+
+      const daySamples = urineSamples.filter(sample => sample.day === selectedDay);
+      const dayFluids = fluidSamples.filter(sample => sample.day === selectedDay);
       const weekStart = parseDateKey(selectedDay);
       weekStart.setDate(weekStart.getDate() - 6);
       const weekDays = Array.from({ length: 7 }, (_, index) => {
@@ -215,10 +224,15 @@
         day.setDate(day.getDate() + index);
         return dateKey(day);
       });
-      const totalsByDay = new Map(weekDays.map(day => [day, 0]));
-      samples.forEach(sample => {
+      const totalsByDay = new Map(weekDays.map(day => [day, { urineMl: 0, fluidMl: 0 }]));
+      urineSamples.forEach(sample => {
         if (totalsByDay.has(sample.day)) {
-          totalsByDay.set(sample.day, totalsByDay.get(sample.day) + sample.volumeMl);
+          totalsByDay.get(sample.day).urineMl += sample.volumeMl;
+        }
+      });
+      fluidSamples.forEach(sample => {
+        if (totalsByDay.has(sample.day)) {
+          totalsByDay.get(sample.day).fluidMl += sample.volumeMl;
         }
       });
 
@@ -243,13 +257,41 @@
         }).join("")
         : `<tr><td colspan="4" class="py-8 text-center text-slate-500">Brak pomiarów moczu dla ${selectedDay}.</td></tr>`;
 
-      const dayLabels = daySamples.map(sample => sample.timestamp.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }));
-      const dayValues = daySamples.map(sample => sample.volumeMl);
-      dayChart = updateChart(dayChart, "day-chart", dayLabels, dayValues, "Objętość próbki (ml)");
+      const dayEvents = [
+        ...daySamples.map(sample => ({ ...sample, type: "urine" })),
+        ...dayFluids.map(sample => ({ ...sample, type: "fluid" }))
+      ].sort((a, b) => a.timestamp - b.timestamp);
+      const dayLabels = dayEvents.map(sample => sample.timestamp.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }));
+      dayChart = updateChart(dayChart, "day-chart", dayLabels, [
+        {
+          label: "Mocz (ml)",
+          data: dayEvents.map(sample => sample.type === "urine" ? sample.volumeMl : null),
+          backgroundColor: "rgba(56, 189, 248, 0.75)",
+          borderColor: "#38bdf8"
+        },
+        {
+          label: "Płyny (ml)",
+          data: dayEvents.map(sample => sample.type === "fluid" ? sample.volumeMl : null),
+          backgroundColor: "rgba(148, 163, 184, 0.28)",
+          borderColor: "rgba(148, 163, 184, 0.55)"
+        }
+      ]);
 
       const weekLabels = weekDays.map(day => parseDateKey(day).toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }));
-      const weekValues = weekDays.map(day => totalsByDay.get(day));
-      weekChart = updateChart(weekChart, "week-chart", weekLabels, weekValues, "Suma dobowa (ml)");
+      weekChart = updateChart(weekChart, "week-chart", weekLabels, [
+        {
+          label: "Mocz (ml)",
+          data: weekDays.map(day => totalsByDay.get(day).urineMl),
+          backgroundColor: "rgba(56, 189, 248, 0.75)",
+          borderColor: "#38bdf8"
+        },
+        {
+          label: "Płyny (ml)",
+          data: weekDays.map(day => totalsByDay.get(day).fluidMl),
+          backgroundColor: "rgba(148, 163, 184, 0.28)",
+          borderColor: "rgba(148, 163, 184, 0.55)"
+        }
+      ]);
       statusText.textContent = `Wyświetlono ${daySamples.length} pomiarów z ${selectedDay}; wykres tygodniowy obejmuje ${weekDays[0]}–${weekDays[6]}.`;
     }
 
