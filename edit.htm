@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PD Monitor — Edycja rekordów</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white">PD Monitor</h1>
+        <p class="text-xs text-slate-400">Edycja rekordów</p>
+      </div>
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800 text-xs" aria-label="Nawigacja stron">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Panel</a>
+        <a href="stats.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Statystyki</a>
+        <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Symulacja</a>
+        <a href="weight.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Waga</a>
+        <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Raport</a>
+        <a href="urine.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Mocz</a>
+        <a href="edit.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Edycja</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+    <section id="login-section" class="max-w-md mx-auto mt-12 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+      <h2 class="text-xl font-semibold text-white mb-1">Dostęp do rekordów</h2>
+      <p class="text-sm text-slate-400 mb-6">Zaloguj się kontem Firebase, aby edytować lub usuwać pomiary.</p>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="email-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Email</label>
+          <input type="email" id="email-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="pacjent@example.com" />
+        </div>
+        <div>
+          <label for="password-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Hasło</label>
+          <input type="password" id="password-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="••••••••" />
+        </div>
+        <p id="login-error" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">Zaloguj</button>
+      </form>
+    </section>
+
+    <section id="records-section" class="space-y-5 hidden">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-semibold text-white">Rekordy pomiarów</h2>
+          <p class="text-sm text-slate-400 mt-1">Pola proste można edytować; pola złożone są tylko do podglądu.</p>
+        </div>
+        <button id="logout-btn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Wyloguj</button>
+      </div>
+
+      <p id="status-text" class="text-xs text-slate-400" role="status">Ładowanie rekordów...</p>
+
+      <section id="editor-panel" class="hidden bg-slate-900 border border-sky-800 rounded-xl p-5">
+        <div class="flex items-start justify-between gap-3 mb-4">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Edytuj rekord</h3>
+            <p id="editor-record-id" class="text-xs text-slate-400 mt-1 break-all"></p>
+          </div>
+          <button type="button" id="cancel-edit-btn" class="px-3 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">Anuluj</button>
+        </div>
+        <form id="edit-form">
+          <div id="editor-fields" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+          <div class="flex justify-end mt-5">
+            <button type="submit" id="save-btn" class="px-4 py-2 text-sm font-medium rounded-lg bg-sky-600 hover:bg-sky-500 text-white">Zapisz zmiany</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Kolekcja weights</h3>
+            <p id="record-count" class="text-xs text-slate-400 mt-1">0 rekordów wczytano</p>
+          </div>
+          <button id="refresh-btn" class="px-3 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Odśwież listę</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-900/50">
+                <th class="py-3 px-4">Data i godzina</th>
+                <th class="py-3 px-4">Typ zdarzenia</th>
+                <th class="py-3 px-4">Masa / wartość</th>
+                <th class="py-3 px-4">ID dokumentu</th>
+                <th class="py-3 px-4">Akcje</th>
+              </tr>
+            </thead>
+            <tbody id="records-tbody" class="divide-y divide-slate-800/70 text-sm">
+              <tr><td colspan="5" class="py-8 text-center text-slate-500">Oczekiwanie na rekordy...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="p-4 text-center">
+          <button id="load-more-btn" class="px-4 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Wczytaj kolejne rekordy</button>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import {
+      getFirestore, collection, query, orderBy, documentId, limit, startAfter,
+      getDocs, doc, updateDoc, deleteDoc, Timestamp
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
+      authDomain: "healthtracker-b7c01.firebaseapp.com",
+      projectId: "healthtracker-b7c01",
+      storageBucket: "healthtracker-b7c01.firebasestorage.app",
+      messagingSenderId: "907017911490",
+      appId: "1:907017911490:web:0692513b3ac12491368f5b"
+    };
+
+    const COLLECTION_NAME = "weights";
+    const PAGE_SIZE = 100;
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const loginSection = document.getElementById("login-section");
+    const recordsSection = document.getElementById("records-section");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const statusText = document.getElementById("status-text");
+    const recordsTbody = document.getElementById("records-tbody");
+    const recordCount = document.getElementById("record-count");
+    const editorPanel = document.getElementById("editor-panel");
+    const editForm = document.getElementById("edit-form");
+    const editorFields = document.getElementById("editor-fields");
+    const loadMoreButton = document.getElementById("load-more-btn");
+    const records = new Map();
+
+    let lastVisibleDoc = null;
+    let hasMore = true;
+    let isLoading = false;
+    let editingId = null;
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[char]);
+    }
+
+    function getRecordDate(data) {
+      return data.recorded_at?.toDate ? data.recorded_at.toDate() : null;
+    }
+
+    function formatRecordValue(data) {
+      if (data.weight_kg !== undefined) return `${Number(data.weight_kg).toFixed(3)} kg`;
+      if (data.weight_g !== undefined) return `${escapeHtml(data.weight_g)} g/ml`;
+      if (data.weight !== undefined) return escapeHtml(data.weight);
+      return "—";
+    }
+
+    function renderRecords() {
+      const sorted = Array.from(records.entries()).sort((a, b) => {
+        const dateA = getRecordDate(a[1]);
+        const dateB = getRecordDate(b[1]);
+        return (dateB?.getTime() ?? 0) - (dateA?.getTime() ?? 0) || a[0].localeCompare(b[0]);
+      });
+
+      recordCount.textContent = `${records.size} rekordów wczytano`;
+      recordsTbody.innerHTML = sorted.length
+        ? sorted.map(([id, data]) => {
+          const date = getRecordDate(data);
+          const dateText = date ? date.toLocaleString("pl-PL") : "Brak daty";
+          return `
+            <tr>
+              <td class="py-3 px-4 whitespace-nowrap text-slate-300">${escapeHtml(dateText)}</td>
+              <td class="py-3 px-4 text-slate-200">${escapeHtml(data.event_type ?? "—")}</td>
+              <td class="py-3 px-4 whitespace-nowrap text-slate-200 font-mono">${formatRecordValue(data)}</td>
+              <td class="py-3 px-4 text-xs text-slate-500 font-mono">${escapeHtml(id)}</td>
+              <td class="py-3 px-4 whitespace-nowrap">
+                <button type="button" data-action="edit" data-id="${escapeHtml(id)}" class="px-2.5 py-1 rounded bg-sky-900/70 hover:bg-sky-800 text-sky-200">Edytuj</button>
+                <button type="button" data-action="delete" data-id="${escapeHtml(id)}" class="ml-1 px-2.5 py-1 rounded bg-rose-950/70 hover:bg-rose-900 text-rose-300">Usuń</button>
+              </td>
+            </tr>
+          `;
+        }).join("")
+        : `<tr><td colspan="5" class="py-8 text-center text-slate-500">Brak rekordów.</td></tr>`;
+
+      loadMoreButton.classList.toggle("hidden", !hasMore);
+    }
+
+    function formatDateTimeInput(timestamp) {
+      const date = timestamp.toDate();
+      const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+      return localDate.toISOString().slice(0, 23);
+    }
+
+    function addEditorField(name, value) {
+      const wrapper = document.createElement("label");
+      wrapper.className = "block text-xs text-slate-400";
+      const title = document.createElement("span");
+      title.className = "block mb-1 font-medium";
+      title.textContent = name;
+      wrapper.append(title);
+
+      const timestamp = value && typeof value.toDate === "function";
+      const kind = timestamp ? "timestamp" : typeof value;
+      let input;
+
+      if (kind === "boolean") {
+        input = document.createElement("select");
+        input.className = "w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100";
+        for (const [optionValue, label] of [["true", "true"], ["false", "false"]]) {
+          const option = document.createElement("option");
+          option.value = optionValue;
+          option.textContent = label;
+          input.append(option);
+        }
+        input.value = String(value);
+      } else if (kind === "string" || kind === "number" || kind === "timestamp") {
+        input = document.createElement("input");
+        input.type = kind === "number" ? "number" : (kind === "timestamp" ? "datetime-local" : "text");
+        input.step = kind === "number" ? "any" : (kind === "timestamp" ? "0.001" : "");
+        input.value = kind === "timestamp" ? formatDateTimeInput(value) : String(value);
+        input.className = "w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100";
+      } else {
+        const preview = document.createElement("pre");
+        preview.className = "max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-950 border border-slate-800 p-3 text-xs text-slate-500";
+        preview.textContent = value === null ? "null" : JSON.stringify(value, (key, item) =>
+          item && typeof item.toDate === "function" ? item.toDate().toISOString() : item, 2);
+        wrapper.append(preview);
+        editorFields.append(wrapper);
+        return;
+      }
+
+      input.dataset.field = name;
+      input.dataset.kind = kind;
+      input.dataset.original = timestamp ? String(value.toDate().getTime()) : String(value);
+      wrapper.append(input);
+      editorFields.append(wrapper);
+    }
+
+    function openEditor(id) {
+      const data = records.get(id);
+      if (!data) return;
+      editingId = id;
+      document.getElementById("editor-record-id").textContent = `Dokument: ${id}`;
+      editorFields.replaceChildren();
+      Object.entries(data).forEach(([name, value]) => addEditorField(name, value));
+      editorPanel.classList.remove("hidden");
+      editorPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function closeEditor() {
+      editingId = null;
+      editorPanel.classList.add("hidden");
+      editorFields.replaceChildren();
+    }
+
+    async function loadNextPage() {
+      if (isLoading || !hasMore) return;
+      isLoading = true;
+      loadMoreButton.disabled = true;
+      statusText.textContent = "Wczytywanie rekordów...";
+      try {
+        const constraints = [orderBy(documentId(), "desc")];
+        if (lastVisibleDoc) constraints.push(startAfter(lastVisibleDoc));
+        constraints.push(limit(PAGE_SIZE));
+        const snapshot = await getDocs(query(collection(db, COLLECTION_NAME), ...constraints));
+        snapshot.docs.forEach(document => records.set(document.id, document.data()));
+        if (snapshot.docs.length > 0) lastVisibleDoc = snapshot.docs[snapshot.docs.length - 1];
+        hasMore = snapshot.docs.length === PAGE_SIZE;
+        renderRecords();
+        statusText.textContent = hasMore
+          ? `Wczytano ${records.size} rekordów. Możesz pobrać kolejną stronę.`
+          : `Wczytano wszystkie rekordy (${records.size}).`;
+      } catch (error) {
+        statusText.textContent = `Błąd odczytu Firestore: ${error.message}`;
+      } finally {
+        isLoading = false;
+        loadMoreButton.disabled = false;
+      }
+    }
+
+    async function refreshRecords() {
+      if (isLoading) return;
+      closeEditor();
+      records.clear();
+      lastVisibleDoc = null;
+      hasMore = true;
+      renderRecords();
+      await loadNextPage();
+    }
+
+    loginForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      loginError.classList.add("hidden");
+      const email = document.getElementById("email-input").value.trim();
+      const password = document.getElementById("password-input").value;
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (error) {
+        loginError.textContent = `Błąd logowania: ${error.message}`;
+        loginError.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+    document.getElementById("refresh-btn").addEventListener("click", refreshRecords);
+    loadMoreButton.addEventListener("click", loadNextPage);
+    document.getElementById("cancel-edit-btn").addEventListener("click", closeEditor);
+
+    recordsTbody.addEventListener("click", async (event) => {
+      if (!(event.target instanceof Element)) return;
+      const button = event.target.closest("button[data-action]");
+      if (!button) return;
+      const id = button.dataset.id;
+      if (!id) return;
+
+      if (button.dataset.action === "edit") {
+        openEditor(id);
+        return;
+      }
+
+      if (button.dataset.action === "delete") {
+        if (!window.confirm(`Usunąć bezpowrotnie rekord ${id}?`)) return;
+        button.disabled = true;
+        try {
+          await deleteDoc(doc(db, COLLECTION_NAME, id));
+          records.delete(id);
+          if (editingId === id) closeEditor();
+          renderRecords();
+          statusText.textContent = `Usunięto rekord ${id}.`;
+        } catch (error) {
+          statusText.textContent = `Nie udało się usunąć rekordu: ${error.message}`;
+          button.disabled = false;
+        }
+      }
+    });
+
+    editForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!editingId) return;
+
+      const original = records.get(editingId);
+      if (!original) return;
+      const updates = {};
+      try {
+        for (const input of editorFields.querySelectorAll("[data-field]")) {
+          const name = input.dataset.field;
+          const kind = input.dataset.kind;
+          let value;
+
+          if (kind === "number") {
+            value = Number(input.value);
+            if (input.value.trim() === "" || !Number.isFinite(value)) {
+              throw new Error(`Pole "${name}" musi zawierać poprawną liczbę.`);
+            }
+          } else if (kind === "boolean") {
+            value = input.value === "true";
+          } else if (kind === "timestamp") {
+            const date = new Date(input.value);
+            if (!input.value || !Number.isFinite(date.getTime())) {
+              throw new Error(`Pole "${name}" musi zawierać poprawną datę.`);
+            }
+            if (date.getTime() !== Number(input.dataset.original)) {
+              updates[name] = Timestamp.fromDate(date);
+            }
+            continue;
+          } else {
+            value = input.value;
+          }
+
+          if (String(value) !== input.dataset.original) updates[name] = value;
+        }
+      } catch (error) {
+        statusText.textContent = error.message;
+        return;
+      }
+
+      if (Object.keys(updates).length === 0) {
+        closeEditor();
+        statusText.textContent = "Nie wprowadzono zmian.";
+        return;
+      }
+
+      const saveButton = document.getElementById("save-btn");
+      saveButton.disabled = true;
+      try {
+        await updateDoc(doc(db, COLLECTION_NAME, editingId), updates);
+        Object.assign(original, updates);
+        const savedId = editingId;
+        closeEditor();
+        renderRecords();
+        statusText.textContent = `Zapisano zmiany w rekordzie ${savedId}.`;
+      } catch (error) {
+        statusText.textContent = `Nie udało się zapisać zmian: ${error.message}`;
+      } finally {
+        saveButton.disabled = false;
+      }
+    });
+
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        loginSection.classList.add("hidden");
+        recordsSection.classList.remove("hidden");
+        refreshRecords();
+      } else {
+        loginSection.classList.remove("hidden");
+        recordsSection.classList.add("hidden");
+        records.clear();
+        closeEditor();
+      }
+    });
+  </script>
+</body>
+</html>

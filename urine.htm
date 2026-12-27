@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PD Monitor — Dobowy zbiór moczu</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white">PD Monitor</h1>
+        <p class="text-xs text-slate-400">Dobowy zbiór moczu</p>
+      </div>
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800 text-xs" aria-label="Nawigacja stron">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Panel</a>
+        <a href="stats.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Statystyki</a>
+        <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Symulacja</a>
+        <a href="weight.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Waga</a>
+        <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Raport</a>
+        <a href="urine.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Mocz</a>
+        <a href="edit.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Edycja</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6">
+    <section id="login-section" class="max-w-md mx-auto mt-12 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+      <h2 class="text-xl font-semibold text-white mb-1">Dostęp do dziennika moczu</h2>
+      <p class="text-sm text-slate-400 mb-6">Zaloguj się danymi konta Firebase, aby wyświetlić pomiary.</p>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="email-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Email</label>
+          <input type="email" id="email-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="pacjent@example.com" />
+        </div>
+        <div>
+          <label for="password-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Hasło</label>
+          <input type="password" id="password-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="••••••••" />
+        </div>
+        <p id="login-error" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">Połącz z bazą pomiarów</button>
+      </form>
+    </section>
+
+    <section id="dashboard-section" class="space-y-6 hidden">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-semibold text-white">Dobowa karta zbiórki moczu</h2>
+          <p class="text-sm text-slate-400 mt-1">Pomiary według lokalnej daty i godziny zapisu.</p>
+        </div>
+        <div class="flex flex-wrap items-end gap-3">
+          <label class="text-xs text-slate-400">
+            Wybierz dzień
+            <input id="day-input" type="date" class="block mt-1 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100" />
+          </label>
+          <button id="logout-btn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Wyloguj</button>
+        </div>
+      </div>
+
+      <p id="status-text" class="text-xs text-slate-400" role="status">Ładowanie danych...</p>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+          <h3 id="day-chart-title" class="text-sm font-semibold text-white mb-1">Objętość próbek — wybrany dzień</h3>
+          <p class="text-xs text-slate-400 mb-4">Każdy słupek oznacza zapisany pomiar.</p>
+          <div class="h-64"><canvas id="day-chart"></canvas></div>
+        </section>
+        <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+          <h3 class="text-sm font-semibold text-white mb-1">Suma dobowa — 7 dni</h3>
+          <p class="text-xs text-slate-400 mb-4">Siedem kolejnych dni kończących się wybraną datą.</p>
+          <div class="h-64"><canvas id="week-chart"></canvas></div>
+        </section>
+      </div>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Pomiary z wybranego dnia</h3>
+            <p class="text-xs text-slate-400 mt-1">Objętość pojedyncza i narastająca</p>
+          </div>
+          <div class="flex gap-5 text-xs">
+            <div class="text-slate-400">Suma dobowa <strong id="day-total" class="ml-1 text-sky-300 font-mono">0 ml</strong></div>
+            <div class="text-slate-400">Liczba pomiarów <strong id="sample-count" class="ml-1 text-white font-mono">0</strong></div>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-900/50">
+                <th class="py-3 px-4">Nr</th>
+                <th class="py-3 px-4">Godzina pomiaru</th>
+                <th class="py-3 px-4">Objętość moczu</th>
+                <th class="py-3 px-4">Suma narastająca</th>
+              </tr>
+            </thead>
+            <tbody id="samples-tbody" class="divide-y divide-slate-800/70 text-sm">
+              <tr><td colspan="4" class="py-8 text-center text-slate-500">Oczekiwanie na dane...</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="px-5 py-3 text-xs text-slate-500">Zestawienie jest rejestrem pomiarów z danego dnia kalendarzowego; nie zastępuje zaleceń personelu medycznego dotyczących zbiórki 24-godzinnej.</p>
+      </section>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, query, where, Timestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
+      authDomain: "healthtracker-b7c01.firebaseapp.com",
+      projectId: "healthtracker-b7c01",
+      storageBucket: "healthtracker-b7c01.firebasestorage.app",
+      messagingSenderId: "907017911490",
+      appId: "1:907017911490:web:0692513b3ac12491368f5b"
+    };
+
+    const COLLECTION_NAME = "weights";
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const loginSection = document.getElementById("login-section");
+    const dashboardSection = document.getElementById("dashboard-section");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const dayInput = document.getElementById("day-input");
+    const samplesTbody = document.getElementById("samples-tbody");
+    const statusText = document.getElementById("status-text");
+    const numberFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 0 });
+
+    let unsubscribeSnapshot = null;
+    let dayChart = null;
+    let weekChart = null;
+
+    function dateKey(date) {
+      return date.toLocaleDateString("sv-SE");
+    }
+
+    function parseDateKey(key) {
+      const [year, month, day] = key.split("-").map(Number);
+      return new Date(year, month - 1, day);
+    }
+
+    function formatMl(value) {
+      return `${numberFormat.format(value)} ml`;
+    }
+
+    function chartOptions() {
+      return {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: context => ` ${formatMl(context.parsed.y)}` } }
+        },
+        scales: {
+          x: { ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } },
+          y: {
+            beginAtZero: true,
+            ticks: { color: "#94a3b8", callback: value => `${numberFormat.format(value)} ml` },
+            grid: { color: "#1e293b" }
+          }
+        }
+      };
+    }
+
+    function updateChart(chart, canvasId, labels, values, label) {
+      if (!chart) {
+        return new Chart(document.getElementById(canvasId), {
+          type: "bar",
+          data: {
+            labels,
+            datasets: [{
+              label,
+              data: values,
+              backgroundColor: "rgba(56, 189, 248, 0.65)",
+              borderColor: "#38bdf8",
+              borderWidth: 1,
+              borderRadius: 4
+            }]
+          },
+          options: chartOptions()
+        });
+      }
+
+      chart.data.labels = labels;
+      chart.data.datasets[0].data = values;
+      chart.update();
+      return chart;
+    }
+
+    function renderSamples(snapshot, selectedDay) {
+      const samples = snapshot.docs
+        .map(doc => {
+          const record = doc.data();
+          const timestamp = record.recorded_at?.toDate ? record.recorded_at.toDate() : null;
+          const volumeMl = Number(record.weight_g ?? Math.round(Number(record.weight_kg ?? record.weight ?? 0) * 1000));
+          if (record.event_type !== "urine" || !timestamp || !Number.isFinite(volumeMl) || volumeMl <= 0) return null;
+          return { timestamp, volumeMl, day: dateKey(timestamp) };
+        })
+        .filter(sample => sample !== null)
+        .sort((a, b) => a.timestamp - b.timestamp);
+
+      const daySamples = samples.filter(sample => sample.day === selectedDay);
+      const weekStart = parseDateKey(selectedDay);
+      weekStart.setDate(weekStart.getDate() - 6);
+      const weekDays = Array.from({ length: 7 }, (_, index) => {
+        const day = new Date(weekStart);
+        day.setDate(day.getDate() + index);
+        return dateKey(day);
+      });
+      const totalsByDay = new Map(weekDays.map(day => [day, 0]));
+      samples.forEach(sample => {
+        if (totalsByDay.has(sample.day)) {
+          totalsByDay.set(sample.day, totalsByDay.get(sample.day) + sample.volumeMl);
+        }
+      });
+
+      const dailyTotal = daySamples.reduce((sum, sample) => sum + sample.volumeMl, 0);
+      document.getElementById("day-chart-title").textContent = `Objętość próbek — ${selectedDay}`;
+      document.getElementById("day-total").textContent = formatMl(dailyTotal);
+      document.getElementById("sample-count").textContent = String(daySamples.length);
+
+      let cumulative = 0;
+      samplesTbody.innerHTML = daySamples.length
+        ? daySamples.map((sample, index) => {
+          cumulative += sample.volumeMl;
+          const time = sample.timestamp.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" });
+          return `
+            <tr>
+              <td class="py-3 px-4 text-slate-500">${index + 1}</td>
+              <td class="py-3 px-4 text-slate-200">${time}</td>
+              <td class="py-3 px-4 text-slate-200 font-mono">${formatMl(sample.volumeMl)}</td>
+              <td class="py-3 px-4 text-sky-300 font-mono">${formatMl(cumulative)}</td>
+            </tr>
+          `;
+        }).join("")
+        : `<tr><td colspan="4" class="py-8 text-center text-slate-500">Brak pomiarów moczu dla ${selectedDay}.</td></tr>`;
+
+      const dayLabels = daySamples.map(sample => sample.timestamp.toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }));
+      const dayValues = daySamples.map(sample => sample.volumeMl);
+      dayChart = updateChart(dayChart, "day-chart", dayLabels, dayValues, "Objętość próbki (ml)");
+
+      const weekLabels = weekDays.map(day => parseDateKey(day).toLocaleDateString("pl-PL", { day: "2-digit", month: "2-digit" }));
+      const weekValues = weekDays.map(day => totalsByDay.get(day));
+      weekChart = updateChart(weekChart, "week-chart", weekLabels, weekValues, "Suma dobowa (ml)");
+      statusText.textContent = `Wyświetlono ${daySamples.length} pomiarów z ${selectedDay}; wykres tygodniowy obejmuje ${weekDays[0]}–${weekDays[6]}.`;
+    }
+
+    function listenForSelectedWeek() {
+      if (unsubscribeSnapshot) unsubscribeSnapshot();
+
+      const selectedDay = dayInput.value;
+      if (!selectedDay) return;
+      const selectedDate = parseDateKey(selectedDay);
+      const rangeStart = new Date(selectedDate);
+      rangeStart.setDate(rangeStart.getDate() - 6);
+      const rangeEnd = new Date(selectedDate);
+      rangeEnd.setDate(rangeEnd.getDate() + 1);
+      const q = query(
+        collection(db, COLLECTION_NAME),
+        where("recorded_at", ">=", Timestamp.fromDate(rangeStart)),
+        where("recorded_at", "<", Timestamp.fromDate(rangeEnd))
+      );
+
+      statusText.textContent = "Ładowanie pomiarów...";
+      unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
+        renderSamples(snapshot, selectedDay);
+      }, (error) => {
+        statusText.textContent = `Błąd Firestore: ${error.message}`;
+        samplesTbody.innerHTML = `<tr><td colspan="4" class="py-8 text-center text-rose-400">Nie udało się odczytać pomiarów.</td></tr>`;
+      });
+    }
+
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    dayInput.value = dateKey(yesterday);
+
+    loginForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      loginError.classList.add("hidden");
+      const email = document.getElementById("email-input").value.trim();
+      const password = document.getElementById("password-input").value;
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (error) {
+        loginError.textContent = `Błąd logowania: ${error.message}`;
+        loginError.classList.remove("hidden");
+      }
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+    dayInput.addEventListener("change", () => {
+      if (auth.currentUser) listenForSelectedWeek();
+    });
+
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        loginSection.classList.add("hidden");
+        dashboardSection.classList.remove("hidden");
+        listenForSelectedWeek();
+      } else {
+        loginSection.classList.remove("hidden");
+        dashboardSection.classList.add("hidden");
+        if (unsubscribeSnapshot) unsubscribeSnapshot();
+        unsubscribeSnapshot = null;
+      }
+    });
+  </script>
+</body>
+</html>
