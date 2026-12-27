@@ -92,7 +92,7 @@ Każdy zapis trafia do kolekcji zdefiniowanej w `COLLECTION` (domyślnie `weight
 
     W konsoli Firebase włącz Authentication → Sign-in method → Email/Password.
 
-    Konta zakłada się przez `signup.htm`. Zweryfikowane adresy `@umw.edu.pl` uzyskują dostęp automatycznie. Pozostałe zweryfikowane konta proszą o dostęp przy pierwszym logowaniu; administrator `chajtek@wp.pl` akceptuje je w `admin.htm`. Konto administratora również musi mieć zweryfikowany adres e-mail.
+    Konta zakłada się przez `signup.htm`. Jeśli istniejące konto nie było zweryfikowane, na tej samej stronie można zalogować się i ponownie wysłać link. Zweryfikowane adresy `@umw.edu.pl` uzyskują dostęp automatycznie. Pozostałe zweryfikowane konta proszą o dostęp przy pierwszym logowaniu; administrator `chajtek@wp.pl` akceptuje je w `admin.htm`. Konto administratora również musi mieć zweryfikowany adres e-mail.
 
     Przed wdrożeniem reguł sprawdź UID konta urządzenia oraz innych istniejących kont spoza domeny i dodaj je w panelu administracyjnym. W przeciwnym razie urządzenie może utracić możliwość zapisu do Firestore.
 
