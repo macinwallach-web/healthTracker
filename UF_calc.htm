@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PD Monitor — Bilans UF</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white">PD Monitor</h1>
+        <p class="text-xs text-slate-400">Bilans płynów — dane do omówienia przy HD/PD</p>
+      </div>
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800 text-xs" aria-label="Nawigacja stron">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Panel</a>
+        <a href="urine.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Mocz</a>
+        <a href="fluids.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Płyny</a>
+        <a href="cisnienie.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Ciśnienie</a>
+        <a href="UF_calc.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Bilans UF</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <section id="login-section" class="max-w-md mx-auto mt-12 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+      <h2 class="text-xl font-semibold text-white mb-1">Dostęp do bilansu</h2>
+      <p class="text-sm text-slate-400 mb-6">Zaloguj się kontem Firebase, aby odczytać zarejestrowane pomiary.</p>
+      <form id="login-form" class="space-y-4">
+        <div>
+          <label for="email-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Email</label>
+          <input type="email" id="email-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="pacjent@example.com" />
+        </div>
+        <div>
+          <label for="password-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Hasło</label>
+          <input type="password" id="password-input" required class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" placeholder="••••••••" />
+        </div>
+        <p id="login-error" class="text-xs text-rose-400 hidden"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium transition">Zaloguj</button>
+      </form>
+    </section>
+
+    <section id="dashboard-section" class="hidden space-y-6">
+      <div class="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h2 class="text-xl font-semibold text-white">Szacunkowy bilans w wybranym okresie</h2>
+          <p class="text-sm text-slate-400 mt-1">Wybierz okres między pomiarami lub sesjami do porównania.</p>
+        </div>
+        <button id="logout-btn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Wyloguj</button>
+      </div>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <div class="flex flex-wrap items-end gap-3">
+          <label class="text-xs text-slate-400">
+            Początek okresu
+            <input id="period-start" type="datetime-local" class="block mt-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100" />
+          </label>
+          <label class="text-xs text-slate-400">
+            Koniec okresu
+            <input id="period-end" type="datetime-local" class="block mt-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100" />
+          </label>
+          <button id="calculate-button" type="button" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-medium">Przelicz okres</button>
+        </div>
+        <p id="status-text" class="mt-3 text-xs text-slate-400" role="status">Wybierz okres.</p>
+      </section>
+
+      <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+        <article class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs text-slate-400">Wypite płyny</p>
+          <p id="intake-total" class="mt-2 text-2xl font-semibold text-sky-300">—</p>
+          <p id="intake-count" class="mt-1 text-xs text-slate-500">0 wpisów</p>
+        </article>
+        <article class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs text-slate-400">Oddany mocz</p>
+          <p id="urine-total" class="mt-2 text-2xl font-semibold text-emerald-300">—</p>
+          <p id="urine-count" class="mt-1 text-xs text-slate-500">0 pomiarów</p>
+        </article>
+        <article class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs text-slate-400">Zarejestrowane UF</p>
+          <p id="uf-total" class="mt-2 text-2xl font-semibold text-violet-300">—</p>
+          <p id="uf-count" class="mt-1 text-xs text-slate-500">0 wpisów</p>
+        </article>
+        <article class="rounded-xl border border-slate-800 bg-slate-900 p-4">
+          <p class="text-xs text-slate-400">Bilans netto z dziennika</p>
+          <p id="net-balance" class="mt-2 text-2xl font-semibold text-white">—</p>
+          <p class="mt-1 text-xs text-slate-500">płyny − mocz − zmierzone UF</p>
+        </article>
+      </section>
+
+      <section class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <article class="rounded-xl border border-slate-800 bg-slate-900 p-5">
+          <h3 class="text-sm font-semibold text-white">Zmiana masy pacjenta</h3>
+          <p id="weight-delta" class="mt-3 text-2xl font-semibold text-amber-300">—</p>
+          <p id="weight-detail" class="mt-2 text-xs text-slate-400">Porównanie pierwszego i ostatniego pomiaru masy w wybranym okresie.</p>
+        </article>
+        <article class="rounded-xl border border-slate-800 bg-slate-900 p-5">
+          <h3 class="text-sm font-semibold text-white">Ostatnie ciśnienie — kontekst</h3>
+          <p id="pressure-last" class="mt-3 text-2xl font-semibold text-sky-300">—</p>
+          <p id="pressure-time" class="mt-1 text-xs text-slate-400">Brak pomiaru</p>
+          <p id="pressure-delta" class="mt-2 text-sm text-slate-300">Odchylenie od średniej 7 dni: —</p>
+          <p id="pressure-window" class="mt-1 text-xs text-slate-500">Średnia obejmuje 7 dni kończących się datą ostatniego pomiaru.</p>
+        </article>
+      </section>
+
+      <p class="rounded-xl border border-amber-900/60 bg-amber-950/30 p-4 text-sm text-amber-100">
+        To orientacyjny bilans zapisanych danych, nie zalecenie ani dawka UF do ustawienia. Zmiana masy i ciśnienie są pokazane oddzielnie jako kontekst; nie są używane do automatycznej korekty UF. Decyzję o terapii podejmuj z personelem prowadzącym.
+      </p>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, query, where, Timestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
+      authDomain: "healthtracker-b7c01.firebaseapp.com",
+      projectId: "healthtracker-b7c01",
+      storageBucket: "healthtracker-b7c01.firebasestorage.app",
+      messagingSenderId: "907017911490",
+      appId: "1:907017911490:web:0692513b3ac12491368f5b"
+    };
+
+    const DATA_COLLECTION = "weights";
+    const PRESSURE_COLLECTION = "blood_pressure";
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const loginSection = document.getElementById("login-section");
+    const dashboardSection = document.getElementById("dashboard-section");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const statusText = document.getElementById("status-text");
+    const periodStartInput = document.getElementById("period-start");
+    const periodEndInput = document.getElementById("period-end");
+    const numberFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 });
+    const integerFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 0 });
+    let unsubscribePeriod = null;
+    let unsubscribePressure = null;
+
+    function toLocalDateTimeInput(date) {
+      const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+      return local.toISOString().slice(0, 16);
+    }
+
+    function formatMl(value) {
+      return `${integerFormat.format(value)} ml`;
+    }
+
+    function formatSigned(value, suffix = "") {
+      const formatted = numberFormat.format(Math.abs(value));
+      const sign = value > 0 ? "+" : value < 0 ? "−" : "";
+      return `${sign}${formatted}${suffix}`;
+    }
+
+    function parseTimestamp(data) {
+      return data.recorded_at?.toDate ? data.recorded_at.toDate() : null;
+    }
+
+    function getUrineMl(data) {
+      const grams = Number(data.weight_g ?? Math.round(Number(data.weight_kg ?? data.weight ?? 0) * 1000));
+      return Number.isFinite(grams) && grams > 0 ? grams : 0;
+    }
+
+    function getRecordKey(entry, volume) {
+      return `${entry.recordedAt.getTime()}:${Math.round(volume * 10) / 10}`;
+    }
+
+    function sumField(records, field) {
+      return records.reduce((sum, record) => {
+        const value = Number(record.data[field]);
+        return sum + (Number.isFinite(value) ? value : 0);
+      }, 0);
+    }
+
+    function renderBalance(snapshot, start, end) {
+      const entries = snapshot.docs.map(document => {
+        const data = document.data();
+        const recordedAt = parseTimestamp(data);
+        return recordedAt ? { data, eventType: data.event_type, recordedAt } : null;
+      }).filter(entry => entry !== null);
+      const fluidEntries = entries.filter(entry => entry.eventType === "fluid_balance");
+      const intakeTotal = sumField(fluidEntries, "intake_ml");
+      const intakeCount = fluidEntries.filter(entry => Number(entry.data.intake_ml) > 0).length;
+
+      const urineEntries = entries
+        .filter(entry => entry.eventType === "urine")
+        .map(entry => ({ ...entry, volume: getUrineMl(entry.data) }))
+        .filter(entry => entry.volume > 0);
+      const urineKeys = new Set(urineEntries.map(entry => getRecordKey(entry, entry.volume)));
+      fluidEntries.forEach(entry => {
+        const volume = Number(entry.data.urine_ml);
+        if (!Number.isFinite(volume) || volume <= 0 ||
+            urineKeys.has(getRecordKey(entry, volume))) return;
+        urineEntries.push({ ...entry, volume });
+      });
+      const urineTotal = urineEntries.reduce((sum, entry) => sum + entry.volume, 0);
+
+      const ufEntries = fluidEntries
+        .map(entry => ({ ...entry, volume: Number(entry.data.uf_ml) }))
+        .filter(entry => Number.isFinite(entry.volume) && entry.volume !== 0);
+      const ufKeys = new Set(ufEntries.map(entry => getRecordKey(entry, entry.volume)));
+      entries.filter(entry => entry.eventType === "drain").forEach(entry => {
+        const volume = Number(entry.data.uf_ml);
+        if (!Number.isFinite(volume) || volume === 0 ||
+            ufKeys.has(getRecordKey(entry, volume))) return;
+        ufEntries.push({ ...entry, volume });
+      });
+      const ufTotal = ufEntries.reduce((sum, entry) => sum + entry.volume, 0);
+      const netBalance = intakeTotal - urineTotal - ufTotal;
+
+      document.getElementById("intake-total").textContent = formatMl(intakeTotal);
+      document.getElementById("intake-count").textContent = `${intakeCount} wpisów`;
+      document.getElementById("urine-total").textContent = formatMl(urineTotal);
+      document.getElementById("urine-count").textContent = `${urineEntries.length} pomiarów`;
+      document.getElementById("uf-total").textContent = formatMl(ufTotal);
+      document.getElementById("uf-count").textContent = `${ufEntries.length} wpisów`;
+      document.getElementById("net-balance").textContent = formatMl(netBalance);
+
+      const weightEntries = entries.filter(entry => entry.eventType === "patient_weight")
+        .map(entry => ({
+          recordedAt: entry.recordedAt,
+          weightKg: Number(entry.data.weight_kg ?? entry.data.weight)
+        }))
+        .filter(entry => Number.isFinite(entry.weightKg) && entry.weightKg > 0)
+        .sort((a, b) => a.recordedAt - b.recordedAt);
+      const weightDeltaElement = document.getElementById("weight-delta");
+      const weightDetailElement = document.getElementById("weight-detail");
+      if (weightEntries.length >= 2) {
+        const first = weightEntries[0];
+        const last = weightEntries[weightEntries.length - 1];
+        const deltaKg = last.weightKg - first.weightKg;
+        weightDeltaElement.textContent = `${formatSigned(deltaKg, " kg")} / ${formatSigned(Math.round(deltaKg * 1000), " ml eq.")}`;
+        weightDetailElement.textContent = `${first.recordedAt.toLocaleString("pl-PL")} → ${last.recordedAt.toLocaleString("pl-PL")} (${weightEntries.length} pomiary).`;
+      } else {
+        weightDeltaElement.textContent = "Za mało pomiarów";
+        weightDetailElement.textContent = "Do porównania potrzeba co najmniej dwóch pomiarów masy pacjenta w wybranym okresie.";
+      }
+
+      statusText.textContent = `Okres ${start.toLocaleString("pl-PL")} – ${end.toLocaleString("pl-PL")}; bilans obliczono z ${entries.length} zapisów.`;
+    }
+
+    function renderPressure(snapshot) {
+      const records = snapshot.docs.map(document => {
+        const data = document.data();
+        const recordedAt = parseTimestamp(data);
+        const systolic = Number(data.systolic_mmhg);
+        const diastolic = Number(data.diastolic_mmhg);
+        const pulse = Number(data.pulse_bpm);
+        if (!recordedAt || !Number.isFinite(systolic) || !Number.isFinite(diastolic) ||
+            !Number.isFinite(pulse) || systolic <= 0 || diastolic <= 0 || pulse <= 0) return null;
+        return { recordedAt, systolic, diastolic, pulse };
+      }).filter(record => record !== null).sort((a, b) => a.recordedAt - b.recordedAt);
+
+      const lastElement = document.getElementById("pressure-last");
+      const timeElement = document.getElementById("pressure-time");
+      const deltaElement = document.getElementById("pressure-delta");
+      const windowElement = document.getElementById("pressure-window");
+      if (!records.length) {
+        lastElement.textContent = "Brak pomiarów";
+        timeElement.textContent = "";
+        deltaElement.textContent = "Odchylenie od średniej 7 dni: —";
+        windowElement.textContent = "Brak danych ciśnienia w kolekcji.";
+        return;
+      }
+
+      const last = records[records.length - 1];
+      const windowStart = last.recordedAt.getTime() - 7 * 24 * 60 * 60 * 1000;
+      const recent = records.filter(record =>
+        record.recordedAt.getTime() >= windowStart &&
+        record.recordedAt.getTime() <= last.recordedAt.getTime()
+      );
+      const average = values => values.reduce((sum, value) => sum + value, 0) / values.length;
+      const systolicDelta = last.systolic - average(recent.map(record => record.systolic));
+      const diastolicDelta = last.diastolic - average(recent.map(record => record.diastolic));
+      lastElement.textContent = `${last.systolic}/${last.diastolic} mmHg · puls ${last.pulse}`;
+      timeElement.textContent = last.recordedAt.toLocaleString("pl-PL");
+      deltaElement.textContent = `Od średniej 7 dni: ${formatSigned(systolicDelta)} / ${formatSigned(diastolicDelta)} mmHg (skurczowe / rozkurczowe).`;
+      windowElement.textContent = `Średnia z ${recent.length} pomiarów w 7 dniach kończących się ostatnim odczytem.`;
+    }
+
+    function listenForPeriod() {
+      if (unsubscribePeriod) unsubscribePeriod();
+      const start = new Date(periodStartInput.value);
+      const end = new Date(periodEndInput.value);
+      if (!periodStartInput.value || !periodEndInput.value ||
+          Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end) {
+        statusText.textContent = "Wybierz prawidłowy okres; jego początek musi być wcześniejszy niż koniec.";
+        return;
+      }
+      const q = query(
+        collection(db, DATA_COLLECTION),
+        where("recorded_at", ">=", Timestamp.fromDate(start)),
+        where("recorded_at", "<=", Timestamp.fromDate(end))
+      );
+      statusText.textContent = "Ładowanie bilansu...";
+      unsubscribePeriod = onSnapshot(q, snapshot => renderBalance(snapshot, start, end), error => {
+        statusText.textContent = `Błąd odczytu bilansu: ${error.message}`;
+      });
+    }
+
+    function listenForPressure() {
+      if (unsubscribePressure) unsubscribePressure();
+      unsubscribePressure = onSnapshot(
+        collection(db, PRESSURE_COLLECTION),
+        renderPressure,
+        error => {
+          document.getElementById("pressure-last").textContent = "Błąd odczytu";
+          document.getElementById("pressure-time").textContent = error.message;
+          document.getElementById("pressure-delta").textContent = "Odchylenie od średniej 7 dni: —";
+          document.getElementById("pressure-window").textContent = "Nie udało się pobrać pomiarów ciśnienia.";
+        }
+      );
+    }
+
+    const now = new Date();
+    const weekAgo = new Date(now);
+    weekAgo.setDate(weekAgo.getDate() - 7);
+    periodStartInput.value = toLocalDateTimeInput(weekAgo);
+    periodEndInput.value = toLocalDateTimeInput(now);
+    document.getElementById("calculate-button").addEventListener("click", () => {
+      if (auth.currentUser) listenForPeriod();
+    });
+    periodStartInput.addEventListener("change", () => {
+      if (auth.currentUser) listenForPeriod();
+    });
+    periodEndInput.addEventListener("change", () => {
+      if (auth.currentUser) listenForPeriod();
+    });
+    loginForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      loginError.classList.add("hidden");
+      try {
+        await signInWithEmailAndPassword(
+          auth,
+          document.getElementById("email-input").value.trim(),
+          document.getElementById("password-input").value
+        );
+      } catch (error) {
+        loginError.textContent = `Błąd logowania: ${error.message}`;
+        loginError.classList.remove("hidden");
+      }
+    });
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+    onAuthStateChanged(auth, user => {
+      if (user) {
+        loginSection.classList.add("hidden");
+        dashboardSection.classList.remove("hidden");
+        listenForPeriod();
+        listenForPressure();
+      } else {
+        loginSection.classList.remove("hidden");
+        dashboardSection.classList.add("hidden");
+        if (unsubscribePeriod) unsubscribePeriod();
+        if (unsubscribePressure) unsubscribePressure();
+        unsubscribePeriod = null;
+        unsubscribePressure = null;
+      }
+    });
+  </script>
+</body>
+</html>

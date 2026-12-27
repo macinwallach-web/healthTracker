@@ -20,6 +20,7 @@
         <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Symulacja</a>
         <a href="weight.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Waga</a>
         <a href="cisnienie.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Ciśnienie</a>
+        <a href="UF_calc.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Bilans UF</a>
         <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Raport</a>
         <a href="urine.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Mocz</a>
         <a href="edit.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Edycja</a>
@@ -61,6 +62,36 @@
           <button id="logout-btn" class="px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Wyloguj</button>
         </div>
       </div>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+        <div>
+          <h3 class="text-sm font-semibold text-white">Dodaj oddany mocz</h3>
+          <p class="text-xs text-slate-400 mt-1">Wybierz objętość. Zapis otrzymuje bieżącą godzinę i pojawi się dla dzisiejszej daty.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="inline-flex items-center gap-2 text-sm text-slate-300">
+            <input id="include-specific-gravity" type="checkbox" class="accent-sky-500" />
+            Zapisz ciężar właściwy
+          </label>
+          <div class="flex items-center gap-2">
+            <button id="gravity-down" type="button" disabled aria-label="Zmniejsz ciężar właściwy" class="px-3 py-2 rounded-lg bg-slate-800 text-white disabled:opacity-40">−</button>
+            <label for="specific-gravity-input" class="sr-only">Ciężar właściwy</label>
+            <input id="specific-gravity-input" type="number" min="1000" step="1" value="" placeholder="Brak" disabled class="w-24 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 disabled:opacity-60" />
+            <button id="gravity-up" type="button" disabled aria-label="Zwiększ ciężar właściwy" class="px-3 py-2 rounded-lg bg-slate-800 text-white disabled:opacity-40">+</button>
+            <span class="text-xs text-slate-500">start 1010, krok 1</span>
+          </div>
+        </div>
+        <p id="urine-save-status" class="min-h-5 text-sm text-slate-400" role="status">Ciężar właściwy: brak.</p>
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+          <button type="button" data-urine-ml="50" class="urine-volume-button rounded-lg border border-sky-800 bg-sky-950/60 hover:bg-sky-900 disabled:opacity-40 px-3 py-3 text-center font-semibold text-sky-200">50 ml</button>
+          <button type="button" data-urine-ml="100" class="urine-volume-button rounded-lg border border-sky-800 bg-sky-950/60 hover:bg-sky-900 disabled:opacity-40 px-3 py-3 text-center font-semibold text-sky-200">100 ml</button>
+          <button type="button" data-urine-ml="150" class="urine-volume-button rounded-lg border border-sky-800 bg-sky-950/60 hover:bg-sky-900 disabled:opacity-40 px-3 py-3 text-center font-semibold text-sky-200">150 ml</button>
+          <button type="button" data-urine-ml="180" class="urine-volume-button rounded-lg border border-sky-800 bg-sky-950/60 hover:bg-sky-900 disabled:opacity-40 px-3 py-3 text-center font-semibold text-sky-200">180 ml</button>
+          <button type="button" data-urine-ml="200" class="urine-volume-button rounded-lg border border-sky-800 bg-sky-950/60 hover:bg-sky-900 disabled:opacity-40 px-3 py-3 text-center font-semibold text-sky-200">200 ml</button>
+          <button type="button" data-urine-ml="220" class="urine-volume-button rounded-lg border border-sky-800 bg-sky-950/60 hover:bg-sky-900 disabled:opacity-40 px-3 py-3 text-center font-semibold text-sky-200">220 ml</button>
+          <button type="button" data-urine-ml="250" class="urine-volume-button rounded-lg border border-sky-800 bg-sky-950/60 hover:bg-sky-900 disabled:opacity-40 px-3 py-3 text-center font-semibold text-sky-200">250 ml</button>
+        </div>
+      </section>
 
       <p id="status-text" class="text-xs text-slate-400" role="status">Ładowanie danych...</p>
 
@@ -111,7 +142,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-    import { getFirestore, collection, query, where, Timestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getFirestore, collection, addDoc, query, where, Timestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
@@ -133,11 +164,20 @@
     const dayInput = document.getElementById("day-input");
     const samplesTbody = document.getElementById("samples-tbody");
     const statusText = document.getElementById("status-text");
+    const urineSaveStatus = document.getElementById("urine-save-status");
+    const includeSpecificGravity = document.getElementById("include-specific-gravity");
+    const specificGravityInput = document.getElementById("specific-gravity-input");
+    const gravityStepButtons = [
+      document.getElementById("gravity-down"),
+      document.getElementById("gravity-up")
+    ];
+    const urineVolumeButtons = Array.from(document.querySelectorAll(".urine-volume-button"));
     const numberFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 0 });
 
     let unsubscribeSnapshot = null;
     let dayChart = null;
     let weekChart = null;
+    let isSavingUrine = false;
 
     function dateKey(date) {
       return date.toLocaleDateString("sv-SE");
@@ -150,6 +190,54 @@
 
     function formatMl(value) {
       return `${numberFormat.format(value)} ml`;
+    }
+
+    function updateUrineControls() {
+      const gravityEnabled = includeSpecificGravity.checked;
+      includeSpecificGravity.disabled = isSavingUrine;
+      specificGravityInput.disabled = !gravityEnabled || isSavingUrine;
+      gravityStepButtons.forEach(button => {
+        button.disabled = !gravityEnabled || isSavingUrine;
+      });
+      urineVolumeButtons.forEach(button => {
+        button.disabled = isSavingUrine;
+      });
+    }
+
+    async function addUrineMeasurement(volumeMl) {
+      if (!auth.currentUser || isSavingUrine) return;
+      const specificGravity = includeSpecificGravity.checked
+        ? Number(specificGravityInput.value)
+        : null;
+      if (includeSpecificGravity.checked &&
+          (!Number.isFinite(specificGravity) || specificGravity < 1000)) {
+        urineSaveStatus.textContent = "Podaj ciężar właściwy jako liczbę nie mniejszą niż 1000.";
+        return;
+      }
+
+      isSavingUrine = true;
+      updateUrineControls();
+      urineSaveStatus.textContent = "Zapisywanie pomiaru...";
+      const recordedAt = new Date();
+      try {
+        const record = {
+          event_type: "urine",
+          weight_kg: volumeMl / 1000,
+          weight_g: volumeMl,
+          recorded_at: Timestamp.fromDate(recordedAt),
+          ...(specificGravity !== null ? { specific_gravity: specificGravity } : {})
+        };
+        await addDoc(collection(db, COLLECTION_NAME), record);
+        dayInput.value = dateKey(recordedAt);
+        listenForSelectedWeek();
+        urineSaveStatus.textContent = `Zapisano ${volumeMl} ml moczu` +
+          (specificGravity !== null ? `; ciężar właściwy ${specificGravity}.` : " bez ciężaru właściwego.");
+      } catch (error) {
+        urineSaveStatus.textContent = `Błąd zapisu moczu: ${error.message}`;
+      } finally {
+        isSavingUrine = false;
+        updateUrineControls();
+      }
     }
 
     function chartOptions() {
@@ -339,6 +427,22 @@
     });
 
     document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+    includeSpecificGravity.addEventListener("change", () => {
+      specificGravityInput.value = includeSpecificGravity.checked ? "1010" : "";
+      urineSaveStatus.textContent = includeSpecificGravity.checked
+        ? "Ciężar właściwy: 1010. Możesz zmienić go przyciskami +/−."
+        : "Ciężar właściwy: brak.";
+      updateUrineControls();
+    });
+    gravityStepButtons.forEach(button => button.addEventListener("click", () => {
+      const direction = button.id === "gravity-up" ? 1 : -1;
+      const current = specificGravityInput.value === "" ? 1010 : Number(specificGravityInput.value);
+      specificGravityInput.value = String(Math.max(1000, current + direction));
+      urineSaveStatus.textContent = `Ciężar właściwy: ${specificGravityInput.value}.`;
+    }));
+    urineVolumeButtons.forEach(button => button.addEventListener("click", () => {
+      addUrineMeasurement(Number(button.dataset.urineMl));
+    }));
     dayInput.addEventListener("change", () => {
       if (auth.currentUser) listenForSelectedWeek();
     });
