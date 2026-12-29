@@ -7,6 +7,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script type="module" src="./i18n.js"></script>
+  <script type="module" src="./menu-toggle.js"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
   <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
@@ -23,6 +24,7 @@
         <a href="cisnienie.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Ciśnienie</a>
         <a href="cisnienie_hd.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Ciśnienie HD</a>
         <a href="cisnienie_dzien.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Ciśnienie — doba</a>
+        <a href="health_events.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Zdarzenia</a>
         <a href="UF_calc.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Bilans UF</a>
         <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Raport</a>
         <a href="urine.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Mocz</a>
@@ -99,8 +101,12 @@
           <h3 id="chart-title" class="text-sm font-semibold text-white">Ciśnienie skurczowe</h3>
           <button id="chart-mode-toggle" type="button" class="px-3 py-2 text-xs font-medium rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white transition">Widok z góry 2D</button>
         </div>
-        <p id="chart-description" class="text-xs text-slate-400 mb-4">Widok 3D pokazuje powierzchnię; widok 2D z góry: X — data, Y — godzina, kolor — wybrana wartość. Między odczytami wartości są interpolowane, a poza ich zakresem utrzymują się na poziomie najbliższego odczytu.</p>
+        <p id="chart-description" class="text-xs text-slate-400 mb-4">Widok 3D pokazuje powierzchnię; widok 2D z góry: X — data, Y — godzina, kolor — wybrana wartość. Pomarańczowe obrysy oznaczają okresy zdarzeń.</p>
         <div id="pressure-chart" class="h-[34rem] w-full" aria-label="Trójwymiarowy wykres ciśnienia"></div>
+        <div class="mt-4 border-t border-slate-800 pt-3">
+          <h4 class="text-xs font-semibold text-amber-300">Zdarzenia w wybranym zakresie</h4>
+          <div id="health-event-list" class="mt-2 space-y-2"><p class="text-sm text-slate-500">Ładowanie zdarzeń...</p></div>
+        </div>
       </section>
     </section>
   </main>
@@ -110,6 +116,7 @@
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import { getFirestore, collection, query, where, Timestamp, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { getAccessMessage, setAccessMessage } from "./auth-access.js";
+    import { getEventRange, renderHealthEventList, subscribeHealthEvents } from "./health-events.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
@@ -137,6 +144,7 @@
     const rangeSelect = document.getElementById("range-select");
     const metricButtons = Array.from(document.querySelectorAll("[data-metric]"));
     const viewToggle = document.getElementById("view-toggle");
+    const healthEventList = document.getElementById("health-event-list");
     const chartModeToggle = document.getElementById("chart-mode-toggle");
     const chartElement = document.getElementById("pressure-chart");
     const urlParams = new URLSearchParams(window.location.search);
@@ -173,7 +181,24 @@
     updateMetricButtons();
     updateChartModeButton();
     let unsubscribeSnapshot = null;
+    let unsubscribeHealthEvents = null;
     let latestSnapshot = null;
+    let healthEvents = [];
+    function renderEventsForRange() {
+      const { startDate, endDate } = getEventRange(rangeSelect.value);
+      renderHealthEventList(healthEventList, healthEvents, startDate, endDate);
+    }
+    function listenForHealthEvents() {
+      if (unsubscribeHealthEvents) unsubscribeHealthEvents();
+      unsubscribeHealthEvents = subscribeHealthEvents(db, events => {
+        healthEvents = events;
+        renderEventsForRange();
+        if (latestSnapshot) render(latestSnapshot);
+      }, error => {
+        healthEventList.className = "mt-2 text-sm text-rose-400";
+        healthEventList.textContent = `Błąd odczytu zdarzeń: ${error.message}`;
+      });
+    }
     const languageObserver = new MutationObserver(() => {
       if (latestSnapshot) render(latestSnapshot);
     });
@@ -182,6 +207,11 @@
     function formatTime(hours) {
       const totalMinutes = Math.round(hours * 60);
       return `${String(Math.floor(totalMinutes / 60)).padStart(2, "0")}:${String(totalMinutes % 60).padStart(2, "0")}`;
+    }
+
+    function dateCoordinate(key) {
+      const [year, month, day] = key.split("-").map(Number);
+      return Date.UTC(year, month - 1, day) / 86400000;
     }
 
     function interpolateAtHour(dayRecords, hour, field) {
@@ -233,9 +263,14 @@
       );
       const surfaceY = [...dayCoordinates];
       const surfaceZ = surfaceValues;
-      const surfaceCustomdata = days.map(([key]) =>
-        timeGrid.map(() => new Date(`${key}T12:00:00`).toLocaleDateString(window.healthTrackerI18n.locale))
-      );
+      const surfaceCustomdata = days.map(([key]) => {
+        const dateLabel = new Date(`${key}T12:00:00`).toLocaleDateString(window.healthTrackerI18n.locale);
+        const eventNotes = healthEvents
+          .filter(event => key >= event.startDate && key <= event.endDate)
+          .map(event => event.note);
+        const label = eventNotes.length ? `${dateLabel} · ${eventNotes.join("; ")}` : dateLabel;
+        return timeGrid.map(() => label);
+      });
       let heatmapX = [...dayCoordinates];
       const heatmapZ = timeGrid.map((_, timeIndex) =>
         surfaceValues.map(dayValues => dayValues[timeIndex])
@@ -282,7 +317,32 @@
         hovertemplate: "%{customdata}<br>%{y:.1f} h<br>" +
           `${metric.label}: %{z:.1f} ${metric.unit}<extra></extra>`
       };
-      const traces = days.length ? [chartMode === "3d" ? surfaceTrace : heatmapTrace] : [];
+      const eventTraces = healthEvents.flatMap(event => {
+        if (!dayCoordinates.length) return [];
+        const minY = dayCoordinates[0] - 0.5;
+        const maxY = dayCoordinates[dayCoordinates.length - 1] + 0.5;
+        const y0 = Math.max(minY, dateCoordinate(event.startDate) - 0.5);
+        const y1 = Math.min(maxY, dateCoordinate(event.endDate) + 0.5);
+        if (y0 > y1) return [];
+        const highestValue = surfaceValues.reduce(
+          (highest, values) => values.reduce((dayHighest, value) => Math.max(dayHighest, value), highest),
+          Number.NEGATIVE_INFINITY
+        );
+        const outlineHeight = highestValue + Math.max(highestValue * 0.03, 1);
+        return [{
+          type: "scatter3d",
+          mode: "lines",
+          x: [0, 24, 24, 0, 0],
+          y: [y0, y0, y1, y1, y0],
+          z: Array(5).fill(outlineHeight),
+          line: { color: "#fb923c", width: 6 },
+          hoverinfo: "skip",
+          showlegend: false
+        }];
+      });
+      const traces = days.length
+        ? [chartMode === "3d" ? surfaceTrace : heatmapTrace, ...(chartMode === "3d" ? eventTraces : [])]
+        : [];
       const tickStep = days.length <= 14 ? 1 : days.length <= 60 ? 7 : days.length <= 180 ? 14 : 30;
       const tickIndexes = days.map((_, index) => index).filter(index => index % tickStep === 0);
       if (days.length && tickIndexes[tickIndexes.length - 1] !== days.length - 1) tickIndexes.push(days.length - 1);
@@ -325,6 +385,25 @@
       const layout2d = {
         ...sharedLayout,
         margin: { l: 55, r: 30, t: 10, b: 55 },
+        shapes: healthEvents.flatMap(event => {
+          if (!dayCoordinates.length) return [];
+          const minX = dayCoordinates[0] - 0.5;
+          const maxX = dayCoordinates[dayCoordinates.length - 1] + 0.5;
+          const x0 = Math.max(minX, dateCoordinate(event.startDate) - 0.5);
+          const x1 = Math.min(maxX, dateCoordinate(event.endDate) + 0.5);
+          return x0 <= x1 ? [{
+            type: "rect",
+            xref: "x",
+            yref: "y",
+            x0,
+            x1,
+            y0: 0,
+            y1: 24,
+            fillcolor: "rgba(251, 146, 60, 0.16)",
+            line: { width: 0 },
+            layer: "below"
+          }] : [];
+        }),
         xaxis: {
           title: "Data pomiaru",
           tickmode: "array",
@@ -345,6 +424,7 @@
       document.getElementById("day-count").textContent = String(days.length);
       document.getElementById("measurement-count").textContent = String(records.length);
       document.getElementById("chart-title").textContent = metric.label;
+      renderEventsForRange();
       Plotly.react(chartElement, traces, chartMode === "3d" ? layout3d : layout2d, {
         responsive: true,
         displaylogo: false
@@ -378,6 +458,7 @@
 
     rangeSelect.addEventListener("change", () => {
       updateViewLink();
+      renderEventsForRange();
       if (auth.currentUser) listenForRecords();
     });
     metricButtons.forEach(button => button.addEventListener("click", () => {
@@ -420,11 +501,16 @@
         loginSection.classList.add("hidden");
         dashboardSection.classList.remove("hidden");
         listenForRecords();
+        listenForHealthEvents();
       } else {
         loginSection.classList.remove("hidden");
         dashboardSection.classList.add("hidden");
         if (unsubscribeSnapshot) unsubscribeSnapshot();
         unsubscribeSnapshot = null;
+        if (unsubscribeHealthEvents) unsubscribeHealthEvents();
+        unsubscribeHealthEvents = null;
+        latestSnapshot = null;
+        healthEvents = [];
         latestSnapshot = null;
         Plotly.purge(chartElement);
       }

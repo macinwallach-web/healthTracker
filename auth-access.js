@@ -14,6 +14,7 @@ export const ACCESS_PAGES = [
   { id: "cisnienie_hd.htm", label: "Ciśnienie HD" },
   { id: "cisnienie_dzien.htm", label: "Ciśnienie — doba" },
   { id: "cisnienie_dzien_3d.htm", label: "Ciśnienie — 3D" },
+  { id: "health_events.htm", label: "Zdarzenia zdrowotne" },
   { id: "UF_calc.htm", label: "Bilans UF" },
   { id: "raport.htm", label: "Raport" },
   { id: "urine.htm", label: "Dobowy mocz" },
@@ -30,7 +31,8 @@ export const WRITE_PERMISSIONS = [
   { id: "fluid_balance", label: "Wypite płyny" },
   { id: "blood_pressure", label: "Ciśnienie tętnicze" },
   { id: "device_weight", label: "Pomiary z wagi urządzenia" },
-  { id: "other_weights", label: "Inne / starsze wpisy" }
+  { id: "other_weights", label: "Inne / starsze wpisy" },
+  { id: "health_events", label: "Całodniowe zdarzenia zdrowotne" }
 ];
 
 function applyPermissions(data, isAdmin = false) {

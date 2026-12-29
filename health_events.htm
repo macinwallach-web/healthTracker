@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PD Monitor — Zdarzenia zdrowotne</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module" src="./i18n.js"></script>
+  <script type="module" src="./menu-toggle.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-10">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight text-white">PD Monitor</h1>
+        <p class="text-xs text-slate-400">Całodniowe zdarzenia zdrowotne</p>
+      </div>
+      <nav class="flex flex-wrap items-center gap-1 bg-slate-950/80 p-1 rounded-lg border border-slate-800 text-xs" aria-label="Nawigacja stron">
+        <a href="index.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Panel</a>
+        <a href="cisnienie.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Ciśnienie</a>
+        <a href="cisnienie_hd.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Ciśnienie HD</a>
+        <a href="cisnienie_dzien.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Ciśnienie — doba</a>
+        <a href="cisnienie_dzien_3d.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Ciśnienie — 3D</a>
+        <a href="health_events.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Zdarzenia</a>
+        <a href="admin.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Administracja</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-4 py-6 space-y-6">
+    <section id="login-section" class="max-w-md mx-auto mt-12 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl hidden">
+      <h2 class="text-xl font-semibold text-white mb-1">Dostęp do zdarzeń</h2>
+      <p class="text-sm text-slate-400 mb-6">Zaloguj się kontem Firebase, aby dodać lub przeglądać zdarzenia.</p>
+      <form id="login-form" class="space-y-4">
+        <label class="block text-xs font-medium text-slate-400 uppercase">
+          Email
+          <input type="email" id="email-input" required autocomplete="username" class="mt-1 w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100" />
+        </label>
+        <label class="block text-xs font-medium text-slate-400 uppercase">
+          Hasło
+          <input type="password" id="password-input" required autocomplete="current-password" class="mt-1 w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100" />
+        </label>
+        <p id="login-error" class="hidden text-xs text-rose-400"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-medium">Zaloguj</button>
+      </form>
+    </section>
+
+    <section id="dashboard-section" class="hidden space-y-6">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-semibold text-white">Ważne zdarzenia całodniowe</h2>
+          <p class="text-sm text-slate-400 mt-1">Np. pobyt w szpitalu. Zakres dat jest wliczający — obejmuje oba wybrane dni.</p>
+        </div>
+        <button id="logout-btn" class="px-3 py-2 text-xs rounded-lg bg-slate-800 hover:bg-slate-700">Wyloguj</button>
+      </div>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <form id="event-form" data-write-permission="health_events" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label class="text-xs font-medium text-slate-400">
+              Data od
+              <input id="start-date" type="date" required class="block mt-1 w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100" />
+            </label>
+            <label class="text-xs font-medium text-slate-400">
+              Data do
+              <input id="end-date" type="date" required class="block mt-1 w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100" />
+            </label>
+          </div>
+          <label for="event-note" class="block text-xs font-medium text-slate-400">
+            Krótka notatka
+            <textarea id="event-note" required maxlength="200" rows="2" placeholder="np. Pobyt w szpitalu" class="block mt-1 w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-slate-100"></textarea>
+            <span class="mt-1 block text-slate-500">Maksymalnie 200 znaków.</span>
+          </label>
+          <div class="flex flex-wrap items-center gap-3">
+            <button id="save-event-btn" type="submit" class="px-4 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-sm font-medium text-white">Dodaj zdarzenie</button>
+            <button id="cancel-edit-btn" type="button" class="hidden px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">Anuluj edycję</button>
+            <p id="event-status" class="text-sm text-slate-400" role="status" aria-live="polite"></p>
+          </div>
+        </form>
+        <p id="read-only-note" class="hidden text-sm text-slate-400">Możesz przeglądać zdarzenia, ale nie masz prawa ich zapisywać.</p>
+      </section>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div class="px-5 py-4 border-b border-slate-800">
+          <h3 class="text-sm font-semibold text-white">Zapisane zdarzenia</h3>
+          <p class="mt-1 text-xs text-slate-400">Zakresy zostaną zaznaczone na wykresach ciśnienia krwi.</p>
+        </div>
+        <div id="events-list" class="p-4 space-y-3">
+          <p class="text-sm text-slate-500">Ładowanie zdarzeń...</p>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getAccessMessage, setAccessMessage } from "./auth-access.js";
+    import { formatEventRange, subscribeHealthEvents } from "./health-events.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
+      authDomain: "healthtracker-b7c01.firebaseapp.com",
+      projectId: "healthtracker-b7c01",
+      storageBucket: "healthtracker-b7c01.firebasestorage.app",
+      messagingSenderId: "907017911490",
+      appId: "1:907017911490:web:0692513b3ac12491368f5b"
+    };
+    const EVENTS_COLLECTION = "health_events";
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const loginSection = document.getElementById("login-section");
+    const dashboardSection = document.getElementById("dashboard-section");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const eventForm = document.getElementById("event-form");
+    const startDateInput = document.getElementById("start-date");
+    const endDateInput = document.getElementById("end-date");
+    const noteInput = document.getElementById("event-note");
+    const saveButton = document.getElementById("save-event-btn");
+    const cancelEditButton = document.getElementById("cancel-edit-btn");
+    const eventStatus = document.getElementById("event-status");
+    const eventsList = document.getElementById("events-list");
+    let events = [];
+    let editingId = null;
+    let unsubscribeEvents = null;
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[character]);
+    }
+
+    function isValidDate(value) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+      const [year, month, day] = value.split("-").map(Number);
+      const date = new Date(year, month - 1, day);
+      return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+    }
+
+    function renderEvents() {
+      const canWrite = window.healthTrackerPermissions?.canWriteData("health_events") === true;
+      eventsList.innerHTML = events.length
+        ? events.map(event => `
+          <article class="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-semibold text-amber-300">${escapeHtml(formatEventRange(event.startDate, event.endDate))}</p>
+              <p class="mt-1 text-sm text-slate-200 whitespace-pre-wrap">${escapeHtml(event.note)}</p>
+            </div>
+            ${canWrite ? `<div class="flex shrink-0 gap-2">
+              <button type="button" data-action="edit" data-id="${escapeHtml(event.id)}" class="rounded bg-sky-900/70 hover:bg-sky-800 px-2.5 py-1 text-xs text-sky-200">Edytuj</button>
+              <button type="button" data-action="delete" data-id="${escapeHtml(event.id)}" class="rounded bg-rose-950/70 hover:bg-rose-900 px-2.5 py-1 text-xs text-rose-300">Usuń</button>
+            </div>` : ""}
+          </article>
+        `).join("")
+        : `<p class="text-sm text-slate-500">Nie dodano jeszcze żadnych zdarzeń.</p>`;
+    }
+
+    function resetForm() {
+      editingId = null;
+      eventForm.reset();
+      saveButton.textContent = "Dodaj zdarzenie";
+      cancelEditButton.classList.add("hidden");
+      eventStatus.textContent = "";
+    }
+
+    function listenForEvents() {
+      if (unsubscribeEvents) unsubscribeEvents();
+      unsubscribeEvents = subscribeHealthEvents(db, nextEvents => {
+        events = nextEvents;
+        renderEvents();
+      }, error => {
+        eventStatus.textContent = `Błąd odczytu zdarzeń: ${error.message}`;
+        eventsList.innerHTML = `<p class="text-sm text-rose-400">Nie udało się odczytać zdarzeń.</p>`;
+      });
+    }
+
+    loginForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      loginError.classList.add("hidden");
+      try {
+        await signInWithEmailAndPassword(
+          auth,
+          document.getElementById("email-input").value.trim(),
+          document.getElementById("password-input").value
+        );
+      } catch (error) {
+        loginError.textContent = `Błąd logowania: ${error.message}`;
+        loginError.classList.remove("hidden");
+      }
+    });
+
+    eventForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const startDate = startDateInput.value;
+      const endDate = endDateInput.value;
+      const note = noteInput.value.trim();
+      if (!isValidDate(startDate) || !isValidDate(endDate) || endDate < startDate) {
+        eventStatus.textContent = "Wybierz prawidłowy zakres dat; data „do” nie może poprzedzać daty „od”.";
+        return;
+      }
+      if (!note || note.length > 200) {
+        eventStatus.textContent = "Wpisz notatkę o długości do 200 znaków.";
+        return;
+      }
+
+      saveButton.disabled = true;
+      eventStatus.textContent = editingId ? "Zapisywanie zmian..." : "Zapisywanie zdarzenia...";
+      try {
+        const now = Timestamp.now();
+        const eventData = { start_date: startDate, end_date: endDate, note, updated_at: now };
+        const successMessage = editingId ? "Zapisano zmiany." : "Dodano zdarzenie.";
+        if (editingId) {
+          await updateDoc(doc(db, EVENTS_COLLECTION, editingId), eventData);
+        } else {
+          await addDoc(collection(db, EVENTS_COLLECTION), {
+            ...eventData,
+            created_at: now,
+            created_by: auth.currentUser.uid
+          });
+        }
+        resetForm();
+        eventStatus.textContent = successMessage;
+      } catch (error) {
+        eventStatus.textContent = `Nie udało się zapisać zdarzenia: ${error.message}`;
+      } finally {
+        saveButton.disabled = false;
+      }
+    });
+
+    eventsList.addEventListener("click", async event => {
+      const button = event.target.closest("button[data-action][data-id]");
+      if (!button || !window.healthTrackerPermissions?.canWriteData("health_events")) return;
+      const selectedEvent = events.find(item => item.id === button.dataset.id);
+      if (!selectedEvent) return;
+      if (button.dataset.action === "edit") {
+        editingId = selectedEvent.id;
+        startDateInput.value = selectedEvent.startDate;
+        endDateInput.value = selectedEvent.endDate;
+        noteInput.value = selectedEvent.note;
+        saveButton.textContent = "Zapisz zmiany";
+        cancelEditButton.classList.remove("hidden");
+        eventStatus.textContent = `Edycja: ${formatEventRange(selectedEvent.startDate, selectedEvent.endDate)}`;
+        eventForm.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      if (button.dataset.action !== "delete" || !window.confirm(`Usunąć zdarzenie „${selectedEvent.note}”?`)) return;
+      button.disabled = true;
+      try {
+        await deleteDoc(doc(db, EVENTS_COLLECTION, selectedEvent.id));
+        if (editingId === selectedEvent.id) resetForm();
+        eventStatus.textContent = "Usunięto zdarzenie.";
+      } catch (error) {
+        eventStatus.textContent = `Nie udało się usunąć zdarzenia: ${error.message}`;
+        button.disabled = false;
+      }
+    });
+
+    cancelEditButton.addEventListener("click", resetForm);
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+
+    onAuthStateChanged(auth, async user => {
+      if (unsubscribeEvents) {
+        unsubscribeEvents();
+        unsubscribeEvents = null;
+      }
+      if (!user) {
+        loginSection.classList.remove("hidden");
+        dashboardSection.classList.add("hidden");
+        return;
+      }
+      const accessMessage = await getAccessMessage(user, db);
+      if (auth.currentUser?.uid !== user.uid) return;
+      if (accessMessage) {
+        setAccessMessage(accessMessage);
+        await signOut(auth);
+        return;
+      }
+      setAccessMessage("");
+      loginSection.classList.add("hidden");
+      dashboardSection.classList.remove("hidden");
+      const canWrite = window.healthTrackerPermissions.canWriteData("health_events");
+      eventForm.classList.toggle("hidden", !canWrite);
+      document.getElementById("read-only-note").classList.toggle("hidden", canWrite);
+      listenForEvents();
+    });
+  </script>
+</body>
+</html>
