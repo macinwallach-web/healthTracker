@@ -40,11 +40,11 @@
       </nav>
 
       <div class="flex flex-wrap items-center gap-2" id="header-actions" style="display: none;">
-        <button id="seed-demo-btn"
+        <button id="seed-demo-btn" data-write-permission="pd"
           class="px-3 py-1.5 text-xs font-medium rounded-lg bg-amber-950/70 hover:bg-amber-900/80 text-amber-300 border border-amber-700/60 transition">
           + Symuluj 30 dni (UF ~1L/d)
         </button>
-        <button id="clear-demo-btn"
+        <button id="clear-demo-btn" data-write-permission="pd"
           class="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
           Usuń symulację
         </button>
@@ -235,7 +235,7 @@
       appId: "1:907017911490:web:0692513b3ac12491368f5b"
     };
     const COLLECTION_NAME = "weights";
-    const EXCLUDED_EVENT_TYPES = new Set(["patient_weight"]);
+    const EXCLUDED_EVENT_TYPES = new Set(["patient_weight", "calf_circumference"]);
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);

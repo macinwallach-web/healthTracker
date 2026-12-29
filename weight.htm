@@ -26,6 +26,7 @@
         <a href="stats.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Statystyki</a>
         <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Symulacja</a>
         <a href="weight.htm" class="px-2.5 py-1 rounded-md bg-sky-600 text-white font-medium" aria-current="page">Waga</a>
+        <a href="calf.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Obwód łydki</a>
         <a href="cisnienie.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Ciśnienie</a>
         <a href="cisnienie_hd.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Ciśnienie HD</a>
         <a href="cisnienie_dzien.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800 hover:text-white transition">Ciśnienie — doba</a>
@@ -82,6 +83,22 @@
 
     <!-- Główny widok wagi pacjenta -->
     <section id="dashboard-section" class="space-y-6 hidden">
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <form id="weight-entry-form" data-write-permission="patient_weight" class="flex flex-wrap items-end gap-3">
+          <div class="min-w-[220px] flex-1">
+            <label for="weight-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Waga (kg)</label>
+            <input id="weight-input" type="number" min="0.001" max="250" step="0.001" required
+              class="w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-100 focus:outline-none focus:border-sky-500" />
+            <p class="text-xs text-slate-500 mt-1">Domyślnie wpisana jest masa z poprzedniego pomiaru.</p>
+          </div>
+          <button id="save-weight-btn" type="submit"
+            class="px-4 py-2.5 text-sm font-medium rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white transition">
+            Zapisz pomiar
+          </button>
+        </form>
+        <p id="weight-entry-status" class="text-xs text-slate-400 mt-3" role="status" aria-live="polite"></p>
+      </div>
 
       <!-- 1. Wykres wagi z linią trendu (na górze) -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
@@ -186,7 +203,7 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-    import { getFirestore, collection, query, limit, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getFirestore, collection, query, limit, onSnapshot, addDoc, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { getAccessMessage, setAccessMessage } from "./auth-access.js";
 
     const firebaseConfig = {
@@ -199,6 +216,7 @@
     };
     const COLLECTION_NAME = "weights";
     const PATIENT_WEIGHT_EVENT = "patient_weight";
+    const CALF_CIRCUMFERENCE_EVENT = "calf_circumference";
     const MORNING_CUTOFF_HOUR = 10; // Pierwszy pomiar do godziny 10:00 włącznie
 
     const app = initializeApp(firebaseConfig);
@@ -206,6 +224,7 @@
     const db = getFirestore(app);
 
     let allRecords = [];     // Najnowsze najpierw
+    let calfRecords = [];
     let weeklyStats = [];
     let monthlyStats = [];
     let currentPeriodTab = "weekly";
@@ -221,6 +240,11 @@
     const loginError = document.getElementById("login-error");
     const periodicTbody = document.getElementById("periodic-tbody");
     const tbody = document.getElementById("records-tbody");
+    const weightEntryForm = document.getElementById("weight-entry-form");
+    const weightInput = document.getElementById("weight-input");
+    const weightEntryStatus = document.getElementById("weight-entry-status");
+    const saveWeightButton = document.getElementById("save-weight-btn");
+    let weightInputEdited = false;
 
     // Logowanie
     loginForm.addEventListener("submit", async (e) => {
@@ -233,6 +257,39 @@
       } catch (err) {
         loginError.textContent = "Błąd logowania: " + err.message;
         loginError.classList.remove("hidden");
+      }
+    });
+
+    weightInput.addEventListener("input", () => {
+      weightInputEdited = true;
+    });
+
+    weightEntryForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const weightKg = Number(weightInput.value);
+      if (!Number.isFinite(weightKg) || weightKg < 0.001 || weightKg > 250) {
+        weightEntryStatus.textContent = "Wprowadź prawidłową masę od 0,001 do 250 kg.";
+        return;
+      }
+
+      saveWeightButton.disabled = true;
+      weightInput.disabled = true;
+      weightEntryStatus.textContent = "Zapisywanie pomiaru...";
+      try {
+        await addDoc(collection(db, COLLECTION_NAME), {
+          event_type: PATIENT_WEIGHT_EVENT,
+          weight_kg: weightKg,
+          weight_g: Math.round(weightKg * 1000),
+          recorded_at: Timestamp.now()
+        });
+        weightInput.value = weightKg.toFixed(3);
+        weightInputEdited = false;
+        weightEntryStatus.textContent = `Zapisano pomiar: ${weightKg.toFixed(3)} kg.`;
+      } catch (error) {
+        weightEntryStatus.textContent = `Nie udało się zapisać pomiaru wagi: ${error.message}`;
+      } finally {
+        saveWeightButton.disabled = false;
+        weightInput.disabled = false;
       }
     });
 
@@ -256,6 +313,9 @@
         loginSection.classList.remove("hidden");
         dashboardSection.classList.add("hidden");
         headerActions.style.display = "none";
+        weightInputEdited = false;
+        weightInput.value = "";
+        weightEntryStatus.textContent = "";
         if (unsubscribeSnapshot) unsubscribeSnapshot();
       }
     });
@@ -279,19 +339,32 @@
             event_type: d.event_type || "unknown",
             weight_kg: weightKg,
             weight_g: Number(d.weight_g ?? Math.round(weightKg * 1000)),
+            circumference_cm: Number(d.circumference_cm ?? 0),
             recorded_at: ts
           };
-        }).filter(r => r.event_type === PATIENT_WEIGHT_EVENT && r.weight_kg > 0);
+        });
+
+        const sortedCalfRecords = parsed
+          .filter(r => r.event_type === CALF_CIRCUMFERENCE_EVENT && r.circumference_cm > 0)
+          .sort((a, b) => (b.recorded_at?.getTime() ?? 0) - (a.recorded_at?.getTime() ?? 0));
+        calfRecords = sortedCalfRecords.map((record, index) => ({
+          ...record,
+          delta_cm: index < sortedCalfRecords.length - 1
+            ? record.circumference_cm - sortedCalfRecords[index + 1].circumference_cm
+            : null
+        }));
+
+        const weightRecords = parsed.filter(r => r.event_type === PATIENT_WEIGHT_EVENT && r.weight_kg > 0);
 
         // Sortowanie chronologiczne rosnąco, aby wyznaczyć pierwszy pomiar do 10:00 każdego dnia
-        parsed.sort((a, b) => {
+        weightRecords.sort((a, b) => {
           const timeA = a.recorded_at ? a.recorded_at.getTime() : 0;
           const timeB = b.recorded_at ? b.recorded_at.getTime() : 0;
           return timeA - timeB;
         });
 
         const seenMorningDays = new Set();
-        parsed.forEach(r => {
+        weightRecords.forEach(r => {
           if (!r.recorded_at) {
             r.is_morning = false;
             return;
@@ -310,11 +383,11 @@
         });
 
         // Odwrócenie do kolejności malejącej (najnowsze na górze)
-        parsed.reverse();
+        weightRecords.reverse();
 
         // Wyliczenie różnicy względem poprzedniego (starszego) pomiaru
-        allRecords = parsed.map((r, idx) => {
-          const prev = idx < parsed.length - 1 ? parsed[idx + 1] : null;
+        allRecords = weightRecords.map((r, idx) => {
+          const prev = idx < weightRecords.length - 1 ? weightRecords[idx + 1] : null;
           return {
             ...r,
             delta_kg: prev ? (r.weight_kg - prev.weight_kg) : null
@@ -322,6 +395,9 @@
         });
 
         document.getElementById("record-count").textContent = `${allRecords.length} pomiarów`;
+        if (!weightInputEdited) {
+          weightInput.value = allRecords[0] ? allRecords[0].weight_kg.toFixed(3) : "";
+        }
 
         weeklyStats = computePeriodicStats(allRecords, "weekly");
         monthlyStats = computePeriodicStats(allRecords, "monthly");
@@ -485,6 +561,13 @@
       const sign = val > 0 ? "+" : "";
       const color = val > 0.001 ? "text-amber-300" : (val < -0.001 ? "text-emerald-400" : "text-slate-400");
       return `<span class="${color} font-medium">${sign}${val.toFixed(decimals)} kg</span>`;
+    }
+
+    function formatSignedCm(val) {
+      if (val === null || !Number.isFinite(val)) return `<span class="text-slate-500">—</span>`;
+      const sign = val > 0 ? "+" : "";
+      const color = val > 0.05 ? "text-amber-300" : (val < -0.05 ? "text-emerald-400" : "text-slate-400");
+      return `<span class="${color} font-medium">${sign}${val.toFixed(1)} cm</span>`;
     }
 
     // --- Wykres z linią trendu i skróconym podsumowaniem ---
@@ -686,11 +769,17 @@
         const badge = r.is_morning
           ? `<span class="px-2 py-0.5 text-xs font-medium rounded-full bg-sky-950 text-sky-300 border border-sky-800/50">Poranna</span>`
           : `<span class="px-2 py-0.5 text-xs font-medium rounded-full bg-violet-950 text-violet-300 border border-violet-800/50">Inny</span>`;
+        const calfRecord = r.recorded_at
+          ? calfRecords.find(c => c.recorded_at && c.recorded_at.getTime() <= r.recorded_at.getTime())
+          : null;
+        const calfDetails = calfRecord
+          ? `<div class="mt-1 font-sans text-xs text-slate-400">Łydka: <span class="font-mono text-slate-300">${calfRecord.circumference_cm.toFixed(1)} cm</span> ${formatSignedCm(calfRecord.delta_cm)}</div>`
+          : "";
         return `
           <tr class="hover:bg-slate-800/40 transition">
             <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatDateTime(r.recorded_at)}</td>
             <td class="py-3 px-4 whitespace-nowrap">${badge}</td>
-            <td class="py-3 px-4 font-mono text-white whitespace-nowrap">${r.weight_kg.toFixed(3)} kg</td>
+            <td class="py-3 px-4 font-mono text-white whitespace-nowrap">${r.weight_kg.toFixed(3)} kg${calfDetails}</td>
             <td class="py-3 px-4 font-mono text-slate-400 whitespace-nowrap">${r.weight_g} g</td>
             <td class="py-3 px-4 font-mono whitespace-nowrap">${formatSignedKg(r.delta_kg, 3)}</td>
           </tr>

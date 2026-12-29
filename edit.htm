@@ -166,8 +166,22 @@
     function formatRecordValue(data) {
       if (data.weight_kg !== undefined) return `${Number(data.weight_kg).toFixed(3)} kg`;
       if (data.weight_g !== undefined) return `${escapeHtml(data.weight_g)} g/ml`;
+      if (data.circumference_cm !== undefined) return `${Number(data.circumference_cm).toFixed(1)} cm`;
       if (data.weight !== undefined) return escapeHtml(data.weight);
       return "—";
+    }
+
+    function canWriteRecord(data) {
+      const eventType = data.event_type;
+      const permission = ["fresh", "drain", "lavage_summary"].includes(eventType)
+        ? "pd"
+        : (({
+          patient_weight: "patient_weight",
+          calf_circumference: "calf_circumference",
+          urine: "urine",
+          fluid_balance: "fluid_balance"
+        })[eventType] ?? "other_weights");
+      return window.healthTrackerPermissions?.canWriteData(permission) === true;
     }
 
     function renderRecords() {
@@ -182,16 +196,17 @@
         ? sorted.map(([id, data]) => {
           const date = getRecordDate(data);
           const dateText = date ? date.toLocaleString(window.healthTrackerI18n.locale) : "Brak daty";
+          const actions = canWriteRecord(data)
+            ? `<button type="button" data-action="edit" data-id="${escapeHtml(id)}" class="px-2.5 py-1 rounded bg-sky-900/70 hover:bg-sky-800 text-sky-200">Edytuj</button>
+               <button type="button" data-action="delete" data-id="${escapeHtml(id)}" class="ml-1 px-2.5 py-1 rounded bg-rose-950/70 hover:bg-rose-900 text-rose-300">Usuń</button>`
+            : `<span class="text-xs text-slate-500">Tylko podgląd</span>`;
           return `
             <tr>
               <td class="py-3 px-4 whitespace-nowrap text-slate-300">${escapeHtml(dateText)}</td>
               <td class="py-3 px-4 text-slate-200">${escapeHtml(data.event_type ?? "—")}</td>
               <td class="py-3 px-4 whitespace-nowrap text-slate-200 font-mono">${formatRecordValue(data)}</td>
               <td class="py-3 px-4 text-xs text-slate-500 font-mono">${escapeHtml(id)}</td>
-              <td class="py-3 px-4 whitespace-nowrap">
-                <button type="button" data-action="edit" data-id="${escapeHtml(id)}" class="px-2.5 py-1 rounded bg-sky-900/70 hover:bg-sky-800 text-sky-200">Edytuj</button>
-                <button type="button" data-action="delete" data-id="${escapeHtml(id)}" class="ml-1 px-2.5 py-1 rounded bg-rose-950/70 hover:bg-rose-900 text-rose-300">Usuń</button>
-              </td>
+              <td class="py-3 px-4 whitespace-nowrap">${actions}</td>
             </tr>
           `;
         }).join("")

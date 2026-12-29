@@ -269,14 +269,15 @@
     col.col-date    { width: 7%; }
     col.col-weight  { width: 7%; }
     col.col-delta   { width: 7%; }
-    col.col-ex      { width: 12%; }
+    col.col-ex      { width: 11%; }
     col.col-fluid   { width: 10%; }
+    col.col-drinks  { width: 8%; }
     col.col-urine   { width: 8%; }
-    col.col-summary { width: 13%; }
+    col.col-summary { width: 9%; }
 
     .cell-date { font-weight: 700; text-align: center; white-space: nowrap; }
     .cell-weight { text-align: center; font-weight: 600; white-space: nowrap; }
-    .cell-delta, .cell-urine { text-align: center; white-space: nowrap; }
+    .cell-delta, .cell-drinks, .cell-urine { text-align: center; white-space: nowrap; }
     .cell-delta { font-weight: 600; }
     .cell-ex { text-align: center; font-size: 11.5px; }
     .ex-vol { color: var(--muted); font-size: 11px; }
@@ -406,6 +407,7 @@
           <col class="col-ex" />
           <col class="col-ex" />
           <col class="col-fluid" />
+          <col class="col-drinks" />
           <col class="col-urine" />
           <col class="col-summary" />
         </colgroup>
@@ -419,13 +421,14 @@
             <th>Wymiana 3<small>Wlew / Drenaż / UF</small></th>
             <th>Wymiana 4<small>Wlew / Drenaż / UF</small></th>
             <th>Użyte płyny</th>
+            <th>Płyny wypite<small>ml / dobę</small></th>
             <th>Suma moczu<small>ml / dobę</small></th>
             <th>Suma parametrów wymiany<small>Wlew / Drenaż / UF / Śr. przepływ</small></th>
           </tr>
         </thead>
         <tbody id="report-tbody">
           <tr>
-            <td colspan="10" style="text-align:center; padding:16px;">Oczekiwanie na dane z Firestore...</td>
+            <td colspan="11" style="text-align:center; padding:16px;">Oczekiwanie na dane z Firestore...</td>
           </tr>
         </tbody>
       </table>
@@ -536,6 +539,7 @@
         const patientWeightByDay = new Map();
         let latestPatientWeight = null;
         let usedCount = 0;
+        let fluidEntryCount = 0;
 
         docsChronological.forEach(d => {
           const ts = d.recorded_at && d.recorded_at.toDate ? d.recorded_at.toDate() : null;
@@ -554,6 +558,24 @@
             return;
           }
 
+          if (d.event_type === "fluid_balance") {
+            const intakeMl = Number(d.intake_ml);
+            if (Number.isFinite(intakeMl) && intakeMl > 0) {
+              if (!dayMap.has(dateKey)) {
+                dayMap.set(dateKey, {
+                  date: dateKey,
+                  patientWeight: DEFAULT_PATIENT_WEIGHT,
+                  exchanges: [],
+                  urineMl: 0,
+                  drankMl: 0
+                });
+              }
+              dayMap.get(dateKey).drankMl += intakeMl;
+              fluidEntryCount++;
+            }
+            return;
+          }
+
           if (d.event_type !== "drain" && d.event_type !== "lavage_summary" && d.event_type !== "urine") return;
           usedCount++;
 
@@ -562,7 +584,8 @@
               date: dateKey,
               patientWeight: DEFAULT_PATIENT_WEIGHT,
               exchanges: [],
-              urineMl: 0
+              urineMl: 0,
+              drankMl: 0
             });
           }
 
@@ -607,10 +630,10 @@
         document.getElementById("header-patient-weight").textContent = latestPatientWeight || DEFAULT_PATIENT_WEIGHT;
 
         const sortedDays = Array.from(dayMap.values()).sort((a, b) => b.date.localeCompare(a.date));
-        statusText.textContent = `Uwzględniono ${usedCount} pomiarów PD/moczu z ${snapshot.size} pobranych (${sortedDays.length} dni w raporcie)`;
+        statusText.textContent = `Uwzględniono ${usedCount} pomiarów PD/moczu i ${fluidEntryCount} wpisów płynów z ${snapshot.size} pobranych (${sortedDays.length} dni w raporcie)`;
 
         if (sortedDays.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:16px;">Brak zakończonych drenaży ani pomiarów moczu w kolekcji "${COLLECTION_NAME}".</td></tr>`;
+          tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:16px;">Brak zakończonych drenaży, pomiarów moczu ani wpisów płynów w kolekcji "${COLLECTION_NAME}".</td></tr>`;
           return;
         }
 
@@ -645,6 +668,7 @@
               ${renderExchangeCell(list[2])}
               ${renderExchangeCell(list[3])}
               <td class="cell-fluid">${fluidsText}</td>
+              <td class="cell-drinks">${day.drankMl > 0 ? `${new Intl.NumberFormat("pl-PL").format(day.drankMl)} ml` : "—"}</td>
               <td class="cell-urine">${day.urineMl} ml</td>
               <td class="cell-summary">
                 <div class="sum-line"><span>Wlew:</span><strong>${totalIn} ml</strong></div>
@@ -657,7 +681,7 @@
         }).join("");
       }, (error) => {
         statusText.textContent = "Błąd Firestore: " + error.message;
-        tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:16px; color:#b91c1c;">Błąd odczytu: ${error.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:16px; color:#b91c1c;">Błąd odczytu: ${error.message}</td></tr>`;
       });
     }
   </script>

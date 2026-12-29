@@ -20,23 +20,76 @@ service cloud.firestore {
     function approvedAccount() {
       return signedIn()
         && exists(/databases/$(database)/documents/access_requests/$(request.auth.uid))
-        && get(/databases/$(database)/documents/access_requests/$(request.auth.uid)).data.status == "approved";
+        && get(/databases/$(database)/documents/access_requests/$(request.auth.uid)).data.status == "approved"
+        && (
+          !get(/databases/$(database)/documents/access_requests/$(request.auth.uid)).data.keys().hasAny(["require_email_verified"])
+          || get(/databases/$(database)/documents/access_requests/$(request.auth.uid)).data.require_email_verified != true
+          || request.auth.token.email_verified == true
+        );
+    }
+
+    function configuredPermissions() {
+      return exists(/databases/$(database)/documents/access_requests/$(request.auth.uid))
+        && get(/databases/$(database)/documents/access_requests/$(request.auth.uid)).data.permissions_configured == true;
+    }
+
+    function hasWritePermission(permission) {
+      return verifiedAdmin()
+        || !configuredPermissions()
+        || (
+          get(/databases/$(database)/documents/access_requests/$(request.auth.uid)).data.write_permissions is list
+          && get(/databases/$(database)/documents/access_requests/$(request.auth.uid)).data.write_permissions.hasAny([permission])
+        );
     }
 
     function mayUseAppData() {
-      return verifiedAdmin() || verifiedAllowedDomain() || approvedAccount();
+      return verifiedAdmin()
+        || approvedAccount()
+        || (verifiedAllowedDomain()
+          && !exists(/databases/$(database)/documents/access_requests/$(request.auth.uid)));
+    }
+
+    function mayWriteWeight(data) {
+      return verifiedAdmin()
+        || (
+          data.keys().hasAny(["event_type"])
+          && (
+            (data.event_type in ["fresh", "drain", "lavage_summary"] && hasWritePermission("pd"))
+            || (data.event_type == "patient_weight" && hasWritePermission("patient_weight"))
+            || (data.event_type == "calf_circumference" && hasWritePermission("calf_circumference"))
+            || (data.event_type == "urine" && hasWritePermission("urine"))
+            || (data.event_type == "fluid_balance" && hasWritePermission("fluid_balance"))
+            || (
+              !(data.event_type in ["fresh", "drain", "lavage_summary", "patient_weight", "calf_circumference", "urine", "fluid_balance"])
+              && hasWritePermission("other_weights")
+            )
+          )
+        )
+        || (!data.keys().hasAny(["event_type"]) && hasWritePermission("other_weights"));
     }
 
     match /weights/{document=**} {
-      allow read, write: if mayUseAppData();
+      allow read: if mayUseAppData();
+      allow create: if mayUseAppData() && mayWriteWeight(request.resource.data);
+      allow update: if mayUseAppData()
+        && mayWriteWeight(resource.data)
+        && mayWriteWeight(request.resource.data);
+      allow delete: if mayUseAppData() && mayWriteWeight(resource.data);
     }
 
     match /weight_records/{document=**} {
-      allow read, write: if mayUseAppData();
+      allow read: if mayUseAppData();
+      allow create: if mayUseAppData() && hasWritePermission("device_weight");
+      allow update: if mayUseAppData()
+        && hasWritePermission("device_weight");
+      allow delete: if mayUseAppData() && hasWritePermission("device_weight");
     }
 
     match /blood_pressure/{document=**} {
-      allow read, write: if mayUseAppData();
+      allow read: if mayUseAppData();
+      allow create: if mayUseAppData() && hasWritePermission("blood_pressure");
+      allow update: if mayUseAppData() && hasWritePermission("blood_pressure");
+      allow delete: if mayUseAppData() && hasWritePermission("blood_pressure");
     }
 
     match /access_requests/{uid} {
@@ -44,19 +97,54 @@ service cloud.firestore {
       allow create: if verifiedAdmin() || (
         signedIn()
         && request.auth.uid == uid
-        && request.auth.token.email_verified == true
         && request.resource.data.keys().hasAll(["email", "status", "created_at"])
-        && request.resource.data.keys().hasOnly(["email", "status", "created_at"])
+        && request.resource.data.keys().hasOnly(["email", "status", "created_at", "require_email_verified"])
         && request.resource.data.email == request.auth.token.email
-        && request.resource.data.status == "pending"
         && request.resource.data.created_at is timestamp
+        && (
+          (request.resource.data.status == "pending"
+            && (
+              !request.resource.data.keys().hasAny(["require_email_verified"])
+              || request.resource.data.require_email_verified == true
+            ))
+          || (verifiedAllowedDomain()
+            && request.resource.data.status == "approved"
+            && !request.resource.data.keys().hasAny(["require_email_verified"]))
+        )
       );
       allow update: if verifiedAdmin()
-        && request.resource.data.status in ["approved", "rejected"]
+        && request.resource.data.status in ["pending", "approved", "rejected"]
         && request.resource.data.reviewed_at is timestamp
         && request.resource.data.reviewed_by == request.auth.token.email
+        && request.resource.data.keys().hasOnly([
+          "email", "status", "created_at", "reviewed_at", "reviewed_by",
+          "permissions_configured", "visible_pages", "write_permissions",
+          "require_email_verified"
+        ])
+        && (
+          !request.resource.data.keys().hasAny(["permissions_configured"])
+          || request.resource.data.permissions_configured != true
+          || (
+            request.resource.data.permissions_configured == true
+            && request.resource.data.visible_pages is list
+            && request.resource.data.visible_pages.hasOnly([
+              "index.htm", "stats.htm", "simulate.htm", "weight.htm", "calf.htm",
+              "cisnienie.htm", "cisnienie_hd.htm", "cisnienie_dzien.htm",
+              "cisnienie_dzien_3d.htm", "UF_calc.htm", "raport.htm", "urine.htm",
+              "edit.htm", "import.htm", "fluids.htm"
+            ])
+            && request.resource.data.write_permissions is list
+            && request.resource.data.write_permissions.hasOnly([
+              "pd", "patient_weight", "calf_circumference", "urine",
+              "fluid_balance", "blood_pressure", "device_weight", "other_weights"
+            ])
+          )
+        )
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(["status", "reviewed_at", "reviewed_by"]);
+          .hasOnly([
+            "status", "reviewed_at", "reviewed_by",
+            "permissions_configured", "visible_pages", "write_permissions"
+          ]);
       allow delete: if verifiedAdmin();
     }
   }

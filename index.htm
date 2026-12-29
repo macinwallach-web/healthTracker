@@ -191,7 +191,7 @@
 
         };
     const COLLECTION_NAME = "weights"; // Must match COLLECTION in your M5Stack config.h
-    const EXCLUDED_EVENT_TYPES = new Set(["patient_weight"]);
+    const EXCLUDED_EVENT_TYPES = new Set(["patient_weight", "calf_circumference"]);
     // =========================================================================
 
     const app = initializeApp(firebaseConfig);

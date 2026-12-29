@@ -92,11 +92,11 @@ Każdy zapis trafia do kolekcji zdefiniowanej w `COLLECTION` (domyślnie `weight
 
     W konsoli Firebase włącz Authentication → Sign-in method → Email/Password.
 
-    Konta zakłada się przez `signup.htm`. Jeśli istniejące konto nie było zweryfikowane, na tej samej stronie można zalogować się i ponownie wysłać link. Zweryfikowane adresy `@umw.edu.pl` uzyskują dostęp automatycznie. Pozostałe zweryfikowane konta proszą o dostęp przy pierwszym logowaniu; administrator `chajtek@wp.pl` akceptuje je w `admin.htm`. Konto administratora również musi mieć zweryfikowany adres e-mail.
+    Konta zakłada się przez `signup.htm`. Każde nowe konto wymaga potwierdzenia adresu i akceptacji administratora `chajtek@wp.pl` w `admin.htm`; po akceptacji administrator osobno wybiera widoczne zakładki i kategorie danych, do których konto może zapisywać, edytować i usuwać wpisy. Konto administratora również musi mieć zweryfikowany adres e-mail.
 
-    Przed wdrożeniem reguł sprawdź UID konta urządzenia oraz innych istniejących kont spoza domeny i dodaj je w panelu administracyjnym. W przeciwnym razie urządzenie może utracić możliwość zapisu do Firestore.
+    Dotychczasowe konta zachowują pełny dostęp do czasu konfiguracji. Zweryfikowane konta `@umw.edu.pl` bez profilu zostaną dodane do panelu przy pierwszym logowaniu. Dodaj ręcznie konta, które nie złożyły prośby (np. konto urządzenia), a następnie nadaj im odpowiednie prawa; konto wagi wymaga prawa „Pomiary z wagi urządzenia”.
 
-    Następnie w konsoli Firebase otwórz Firestore Database → Rules, wklej zawartość pliku `firestore.rules` i opublikuj. Te reguły ograniczają dostęp do kolekcji `weights`, `weight_records` i `blood_pressure`, a kolejkę próśb chronią uprawnieniami administratora. Kontrola w stronach WWW poprawia komunikaty, ale dopiero opublikowane reguły egzekwują dostęp po stronie serwera. Nie zastępuj ich regułą dopuszczającą wszystkich zalogowanych użytkowników.
+    Przed wdrożeniem nowych stron opublikuj w konsoli Firebase (Firestore Database → Rules) zawartość pliku `firestore.rules`. Reguły egzekwują prawa zapisu dla kolekcji `weights`, `weight_records` i `blood_pressure`, a kolejkę próśb chronią uprawnieniami administratora. Kontrola interfejsu poprawia wygodę, ale dopiero opublikowane reguły egzekwują dostęp po stronie serwera. Nie zastępuj ich regułą dopuszczającą wszystkich zalogowanych użytkowników.
 
 3. Hosting WWW (GitHub Actions → Firebase Hosting)
 

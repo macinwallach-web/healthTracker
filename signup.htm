@@ -37,7 +37,7 @@
   <main class="max-w-md mx-auto px-4 py-10">
     <section class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
       <h2 class="text-xl font-semibold text-white mb-1">Utwórz konto</h2>
-      <p class="text-sm text-slate-400 mb-6">Po rejestracji potwierdź adres e-mail. Zweryfikowane konta @umw.edu.pl uzyskują dostęp automatycznie; pozostałe wymagają akceptacji administratora.</p>
+      <p class="text-sm text-slate-400 mb-6">Po rejestracji potwierdź adres e-mail. Każde nowe konto wymaga akceptacji i konfiguracji uprawnień przez administratora.</p>
       <form id="signup-form" class="space-y-4">
         <div>
           <label for="email-input" class="block text-xs font-medium text-slate-400 uppercase mb-1">Email</label>
@@ -64,13 +64,14 @@
         </form>
       </div>
       <p id="signup-status" class="hidden mt-4 text-sm" role="status"></p>
-      <p class="mt-5 text-xs text-slate-500">Konto spoza domeny po weryfikacji e-maila poprosi o dostęp przy pierwszym logowaniu. Administrator musi je zaakceptować.</p>
+      <p class="mt-5 text-xs text-slate-500">Każde nowe konto wymaga weryfikacji adresu e-mail i konfiguracji dostępu przez administratora.</p>
     </section>
   </main>
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, signOut, deleteUser } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, doc, setDoc, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
@@ -80,7 +81,9 @@
       messagingSenderId: "907017911490",
       appId: "1:907017911490:web:0692513b3ac12491368f5b"
     };
-    const auth = getAuth(initializeApp(firebaseConfig));
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
     const form = document.getElementById("signup-form");
     const status = document.getElementById("signup-status");
     const button = document.getElementById("signup-button");
@@ -156,6 +159,25 @@
       try {
         const credential = await createUserWithEmailAndPassword(auth, email, password);
         resendButton.classList.remove("hidden");
+        try {
+          await setDoc(doc(db, "access_requests", credential.user.uid), {
+            email: credential.user.email ?? email,
+            status: "pending",
+            require_email_verified: true,
+            created_at: Timestamp.now()
+          });
+        } catch (error) {
+          try {
+            await deleteUser(credential.user);
+            resendButton.classList.add("hidden");
+            status.textContent = `Nie udało się utworzyć prośby o dostęp, dlatego konto zostało usunięte. Spróbuj ponownie później: ${error.message}`;
+            status.className = "text-sm text-rose-400";
+          } catch (cleanupError) {
+            status.textContent = `Konto utworzono, ale nie udało się utworzyć prośby ani usunąć konta (${credential.user.uid}). Skontaktuj się z administratorem. Błąd: ${error.message}; ${cleanupError.message}`;
+            status.className = "text-sm text-rose-400";
+          }
+          return;
+        }
         try {
           await sendEmailVerification(credential.user);
         } catch (error) {

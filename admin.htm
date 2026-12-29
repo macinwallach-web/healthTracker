@@ -19,9 +19,11 @@
         <a href="stats.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Statystyki</a>
         <a href="simulate.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Symulacja</a>
         <a href="weight.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Waga</a>
+        <a href="calf.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Obwód łydki</a>
         <a href="cisnienie.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Ciśnienie</a>
         <a href="cisnienie_hd.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Ciśnienie HD</a>
         <a href="cisnienie_dzien.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Ciśnienie — doba</a>
+        <a href="cisnienie_dzien_3d.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Ciśnienie — 3D</a>
         <a href="UF_calc.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Bilans UF</a>
         <a href="raport.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Raport</a>
         <a href="urine.htm" class="px-2.5 py-1 rounded-md text-slate-300 hover:bg-slate-800">Dobowy mocz</a>
@@ -54,12 +56,12 @@
     <section id="admin-section" class="hidden space-y-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="text-xl font-semibold text-white">Prośby o dostęp</h2>
-          <p class="text-sm text-slate-400 mt-1">Zweryfikowane konta @umw.edu.pl są dopuszczane automatycznie.</p>
+          <h2 class="text-xl font-semibold text-white">Konta i uprawnienia</h2>
+          <p class="text-sm text-slate-400 mt-1">Nowe konta nie mają dostępu do zakładek ani zapisu danych, dopóki ich nie skonfigurujesz.</p>
         </div>
         <button id="logout-btn" class="px-3 py-2 text-xs rounded-lg bg-slate-800 hover:bg-slate-700">Wyloguj</button>
       </div>
-      <p id="admin-status" class="text-sm text-slate-400" role="status">Ładowanie próśb...</p>
+      <p id="admin-status" class="text-sm text-slate-400" role="status">Ładowanie kont...</p>
 
       <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
         <div class="overflow-x-auto">
@@ -68,20 +70,44 @@
               <tr class="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
                 <th class="py-3 px-4">Email</th>
                 <th class="py-3 px-4">UID</th>
-                <th class="py-3 px-4">Data prośby</th>
-                <th class="py-3 px-4">Decyzja</th>
+                <th class="py-3 px-4">Status</th>
+                <th class="py-3 px-4">Data</th>
+                <th class="py-3 px-4">Uprawnienia / decyzja</th>
               </tr>
             </thead>
             <tbody id="requests-tbody" class="divide-y divide-slate-800/70 text-sm">
-              <tr><td colspan="4" class="py-6 text-center text-slate-500">Ładowanie...</td></tr>
+              <tr><td colspan="5" class="py-6 text-center text-slate-500">Ładowanie...</td></tr>
             </tbody>
           </table>
         </div>
       </section>
 
+      <section id="permissions-editor" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+        <div>
+          <h3 id="permissions-title" class="text-sm font-semibold text-white">Uprawnienia konta</h3>
+          <p class="text-xs text-slate-400 mt-1">Widoczność zakładek i prawa zapisu są niezależne. Prawo do kategorii obejmuje dodawanie, edycję i usuwanie.</p>
+        </div>
+        <form id="permissions-form" class="space-y-4">
+          <input id="permissions-uid" type="hidden" />
+          <fieldset>
+            <legend class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">Widoczne zakładki</legend>
+            <div id="visible-pages-options" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+          </fieldset>
+          <fieldset>
+            <legend class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">Prawo zapisu danych</legend>
+            <div id="write-permissions-options" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+          </fieldset>
+          <div class="flex items-center gap-3">
+            <button type="submit" class="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm">Zapisz uprawnienia</button>
+            <button id="cancel-permissions" type="button" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">Anuluj</button>
+            <span id="permissions-status" class="text-xs text-slate-400" role="status"></span>
+          </div>
+        </form>
+      </section>
+
       <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
         <h3 class="text-sm font-semibold text-white">Dodaj istniejące konto</h3>
-        <p class="text-xs text-slate-400">Dla kont, które nie złożyły prośby, np. konta urządzenia. UID znajdziesz w Firebase Authentication.</p>
+        <p class="text-xs text-slate-400">Dodane konto rozpoczyna bez zakładek i praw zapisu; skonfiguruj je powyżej. UID znajdziesz w Firebase Authentication.</p>
         <form id="manual-approve-form" class="grid grid-cols-1 md:grid-cols-3 gap-3">
           <label class="text-xs text-slate-400">
             UID Firebase
@@ -100,7 +126,8 @@
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-    import { getFirestore, collection, query, where, onSnapshot, doc, getDoc, setDoc, updateDoc, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getFirestore, collection, onSnapshot, doc, getDoc, setDoc, updateDoc, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { ACCESS_PAGES, WRITE_PERMISSIONS } from "./auth-access.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
@@ -120,8 +147,12 @@
     const adminSection = document.getElementById("admin-section");
     const adminStatus = document.getElementById("admin-status");
     const requestsTbody = document.getElementById("requests-tbody");
+    const permissionsEditor = document.getElementById("permissions-editor");
+    const permissionsForm = document.getElementById("permissions-form");
+    const permissionsStatus = document.getElementById("permissions-status");
     let unsubscribeRequests = null;
     let activeAdmin = null;
+    let accountDocuments = new Map();
 
     function escapeHtml(value) {
       return String(value).replace(/[&<>"']/g, char => ({
@@ -135,56 +166,147 @@
     }
 
     function renderRequests(snapshot) {
-      requestsTbody.innerHTML = snapshot.docs.length
-        ? snapshot.docs.map(request => {
+      accountDocuments = new Map(snapshot.docs.map(request => [request.id, request]));
+      const sortedRequests = [...snapshot.docs].sort((a, b) => {
+        const statusOrder = { pending: 0, approved: 1, rejected: 2 };
+        const statusDifference = (statusOrder[a.data().status] ?? 3) - (statusOrder[b.data().status] ?? 3);
+        return statusDifference || String(a.data().email ?? "").localeCompare(String(b.data().email ?? ""));
+      });
+      requestsTbody.innerHTML = sortedRequests.length
+        ? sortedRequests.map(request => {
           const data = request.data();
           const createdAt = data.created_at?.toDate
             ? data.created_at.toDate().toLocaleString(window.healthTrackerI18n.locale)
             : "—";
+          const permissionSummary = data.permissions_configured === true
+            ? `${Array.isArray(data.visible_pages) ? data.visible_pages.length : 0} zakł. · ${Array.isArray(data.write_permissions) ? data.write_permissions.length : 0} zapisów`
+            : (data.status === "approved" ? "Pełny dostęp — nie skonfigurowano" : "Brak skonfigurowanych praw");
+          const decisionButtons = data.status === "pending"
+            ? `<button type="button" data-uid="${escapeHtml(request.id)}" data-action="approved" class="rounded bg-emerald-700 hover:bg-emerald-600 px-2 py-1 text-xs">Akceptuj</button>
+               <button type="button" data-uid="${escapeHtml(request.id)}" data-action="rejected" class="rounded bg-rose-900 hover:bg-rose-800 px-2 py-1 text-xs">Odrzuć</button>`
+            : "";
           return `
             <tr>
               <td class="py-3 px-4">${escapeHtml(data.email ?? "Brak emaila")}</td>
               <td class="py-3 px-4 font-mono text-xs">${escapeHtml(request.id)}</td>
+              <td class="py-3 px-4">${escapeHtml(data.status ?? "—")}</td>
               <td class="py-3 px-4">${escapeHtml(createdAt)}</td>
               <td class="py-3 px-4">
-                <div class="flex gap-2">
-                  <button type="button" data-uid="${escapeHtml(request.id)}" data-status="approved" class="rounded bg-emerald-700 hover:bg-emerald-600 px-2 py-1 text-xs">Akceptuj</button>
-                  <button type="button" data-uid="${escapeHtml(request.id)}" data-status="rejected" class="rounded bg-rose-900 hover:bg-rose-800 px-2 py-1 text-xs">Odrzuć</button>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs text-slate-400">${escapeHtml(permissionSummary)}</span>
+                  <button type="button" data-uid="${escapeHtml(request.id)}" data-action="configure" class="rounded bg-sky-800 hover:bg-sky-700 px-2 py-1 text-xs">Konfiguruj</button>
+                  ${decisionButtons}
                 </div>
               </td>
             </tr>
           `;
         }).join("")
-        : `<tr><td colspan="4" class="py-6 text-center text-slate-500">Brak oczekujących próśb.</td></tr>`;
-      adminStatus.textContent = `${snapshot.size} oczekujących próśb.`;
+        : `<tr><td colspan="5" class="py-6 text-center text-slate-500">Brak kont w panelu. Zobacz konta oczekujące po ich rejestracji lub dodaj konto ręcznie.</td></tr>`;
+      adminStatus.textContent = `${snapshot.size} kont i próśb.`;
     }
 
     function listenForRequests() {
       if (unsubscribeRequests) unsubscribeRequests();
-      const pendingQuery = query(
-        collection(db, REQUESTS_COLLECTION),
-        where("status", "==", "pending")
-      );
-      unsubscribeRequests = onSnapshot(pendingQuery, renderRequests, error => {
-        adminStatus.textContent = `Błąd odczytu próśb: ${error.message}`;
+      unsubscribeRequests = onSnapshot(collection(db, REQUESTS_COLLECTION), renderRequests, error => {
+        adminStatus.textContent = `Błąd odczytu kont: ${error.message}`;
       });
     }
 
+    function renderPermissionOptions() {
+      document.getElementById("visible-pages-options").innerHTML = ACCESS_PAGES.map(page => `
+        <label class="flex items-center gap-2 rounded-lg bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
+          <input type="checkbox" name="visible_pages" value="${escapeHtml(page.id)}" class="accent-sky-500" />
+          ${escapeHtml(page.label)}
+        </label>
+      `).join("");
+      document.getElementById("write-permissions-options").innerHTML = WRITE_PERMISSIONS.map(permission => `
+        <label class="flex items-center gap-2 rounded-lg bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
+          <input type="checkbox" name="write_permissions" value="${escapeHtml(permission.id)}" class="accent-emerald-500" />
+          ${escapeHtml(permission.label)}
+        </label>
+      `).join("");
+    }
+
+    function openPermissionsEditor(uid) {
+      const account = accountDocuments.get(uid);
+      if (!account) return;
+      const data = account.data();
+      const legacyApproved = data.status === "approved" && data.permissions_configured !== true;
+      const visiblePages = legacyApproved
+        ? ACCESS_PAGES.map(page => page.id)
+        : (Array.isArray(data.visible_pages) ? data.visible_pages : []);
+      const writePermissions = legacyApproved
+        ? WRITE_PERMISSIONS.map(permission => permission.id)
+        : (Array.isArray(data.write_permissions) ? data.write_permissions : []);
+
+      document.getElementById("permissions-uid").value = uid;
+      document.getElementById("permissions-title").textContent = `Uprawnienia: ${data.email ?? uid}`;
+      permissionsForm.querySelectorAll('input[name="visible_pages"]').forEach(input => {
+        input.checked = visiblePages.includes(input.value);
+      });
+      permissionsForm.querySelectorAll('input[name="write_permissions"]').forEach(input => {
+        input.checked = writePermissions.includes(input.value);
+      });
+      permissionsStatus.textContent = "";
+      permissionsEditor.classList.remove("hidden");
+      permissionsEditor.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
     requestsTbody.addEventListener("click", async event => {
-      const button = event.target.closest("button[data-uid][data-status]");
+      const button = event.target.closest("button[data-uid][data-action]");
       if (!button || !activeAdmin) return;
+      if (button.dataset.action === "configure") {
+        openPermissionsEditor(button.dataset.uid);
+        return;
+      }
       button.disabled = true;
       try {
+        const update = {
+          status: button.dataset.action,
+          reviewed_at: Timestamp.now(),
+          reviewed_by: activeAdmin.email
+        };
+        const request = accountDocuments.get(button.dataset.uid);
+        if (button.dataset.action === "approved" && request?.data().permissions_configured !== true) {
+          update.permissions_configured = true;
+          update.visible_pages = [];
+          update.write_permissions = [];
+        }
         await updateDoc(doc(db, REQUESTS_COLLECTION, button.dataset.uid), {
-          status: button.dataset.status,
+          ...update
+        });
+        adminStatus.textContent = `Zaktualizowano konto ${button.dataset.uid}.`;
+      } catch (error) {
+        adminStatus.textContent = `Nie udało się zaktualizować konta: ${error.message}`;
+        button.disabled = false;
+      }
+    });
+
+    permissionsForm.addEventListener("submit", async event => {
+      event.preventDefault();
+      const uid = document.getElementById("permissions-uid").value;
+      if (!activeAdmin || !uid) return;
+      const visiblePages = Array.from(permissionsForm.querySelectorAll('input[name="visible_pages"]:checked'), input => input.value);
+      const writePermissions = Array.from(permissionsForm.querySelectorAll('input[name="write_permissions"]:checked'), input => input.value);
+      permissionsStatus.textContent = "Zapisywanie...";
+      try {
+        await updateDoc(doc(db, REQUESTS_COLLECTION, uid), {
+          permissions_configured: true,
+          visible_pages: visiblePages,
+          write_permissions: writePermissions,
           reviewed_at: Timestamp.now(),
           reviewed_by: activeAdmin.email
         });
-        adminStatus.textContent = `Zaktualizowano dostęp dla ${button.dataset.uid}.`;
+        permissionsStatus.textContent = "Uprawnienia zapisano.";
+        adminStatus.textContent = `Zapisano uprawnienia dla ${uid}.`;
       } catch (error) {
-        adminStatus.textContent = `Nie udało się zmienić dostępu: ${error.message}`;
-        button.disabled = false;
+        permissionsStatus.textContent = `Błąd zapisu: ${error.message}`;
       }
+    });
+
+    document.getElementById("cancel-permissions").addEventListener("click", () => {
+      permissionsEditor.classList.add("hidden");
+      permissionsStatus.textContent = "";
     });
 
     document.getElementById("manual-approve-form").addEventListener("submit", async event => {
@@ -197,21 +319,30 @@
         const requestRef = doc(db, REQUESTS_COLLECTION, uid);
         const existingRequest = await getDoc(requestRef);
         if (existingRequest.exists()) {
-          await updateDoc(requestRef, {
+          const update = {
             status: "approved",
             reviewed_at: now,
             reviewed_by: activeAdmin.email
-          });
+          };
+          if (existingRequest.data().status !== "approved" && existingRequest.data().permissions_configured !== true) {
+            update.permissions_configured = true;
+            update.visible_pages = [];
+            update.write_permissions = [];
+          }
+          await updateDoc(requestRef, update);
         } else {
           await setDoc(requestRef, {
             email,
             status: "approved",
             created_at: now,
             reviewed_at: now,
-            reviewed_by: activeAdmin.email
+            reviewed_by: activeAdmin.email,
+            permissions_configured: true,
+            visible_pages: [],
+            write_permissions: []
           });
         }
-        adminStatus.textContent = `Zezwolono na dostęp dla ${email}.`;
+        adminStatus.textContent = `Dodano konto ${email} bez uprawnień. Skonfiguruj je na liście kont.`;
         event.target.reset();
       } catch (error) {
         adminStatus.textContent = `Nie udało się dodać konta: ${error.message}`;
@@ -265,6 +396,7 @@
       }
       activeAdmin = user;
       adminSection.classList.remove("hidden");
+      renderPermissionOptions();
       listenForRequests();
     });
   </script>
