@@ -83,6 +83,116 @@ function minutesSinceMidnight(time) {
   return hours * 60 + minutes;
 }
 
+function escapeCalendarText(value) {
+  return String(value)
+    .replace(/\\/g, "\\\\")
+    .replace(/\r\n|\r|\n/g, "\\n")
+    .replace(/,/g, "\\,")
+    .replace(/;/g, "\\;");
+}
+
+function foldCalendarLine(line) {
+  const encoder = new TextEncoder();
+  const folded = [];
+  let current = "";
+  let byteLength = 0;
+  for (const character of line) {
+    const characterLength = encoder.encode(character).length;
+    if (byteLength + characterLength > 75) {
+      folded.push(current);
+      current = " ";
+      byteLength = 1;
+    }
+    current += character;
+    byteLength += characterLength;
+  }
+  folded.push(current);
+  return folded.join("\r\n");
+}
+
+function calendarDateTime(date, time) {
+  return `${date.replace(/-/g, "")}T${time.replace(":", "")}00`;
+}
+
+function inclusiveDayCount(startDate, endDate) {
+  const start = Date.parse(`${startDate}T00:00:00Z`);
+  const end = Date.parse(`${endDate}T00:00:00Z`);
+  return Math.round((end - start) / 86400000) + 1;
+}
+
+function downloadScheduleCalendar(schedule) {
+  const timestamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const timezone = [
+    "BEGIN:VTIMEZONE",
+    "TZID:Europe/Warsaw",
+    "X-LIC-LOCATION:Europe/Warsaw",
+    "BEGIN:DAYLIGHT",
+    "TZOFFSETFROM:+0100",
+    "TZOFFSETTO:+0200",
+    "TZNAME:CEST",
+    "DTSTART:19700329T020000",
+    "RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU",
+    "END:DAYLIGHT",
+    "BEGIN:STANDARD",
+    "TZOFFSETFROM:+0200",
+    "TZOFFSETTO:+0100",
+    "TZNAME:CET",
+    "DTSTART:19701025T030000",
+    "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU",
+    "END:STANDARD",
+    "END:VTIMEZONE"
+  ];
+  const events = [...schedule.exchanges]
+    .sort((a, b) => minutesSinceMidnight(a.time) - minutesSinceMidnight(b.time))
+    .map((exchange, index) => {
+      const description = [
+        `Płyn: ${exchange.solution}`,
+        `Objętość: ${exchange.volume_ml} ml`,
+        `Czas zalegania: ${formatDwell(exchange.dwell_minutes)}`,
+        schedule.note ? `Uwagi: ${schedule.note}` : ""
+      ].filter(Boolean).join("\n");
+      const recurrence = schedule.effective_to
+        ? `FREQ=DAILY;COUNT=${inclusiveDayCount(schedule.effective_from, schedule.effective_to)}`
+        : "FREQ=DAILY";
+      return [
+        "BEGIN:VEVENT",
+        `UID:${schedule.id}-exchange-${index + 1}@healthtracker`,
+        `DTSTAMP:${timestamp}`,
+        `DTSTART;TZID=Europe/Warsaw:${calendarDateTime(schedule.effective_from, exchange.time)}`,
+        `RRULE:${recurrence}`,
+        `SUMMARY:${escapeCalendarText(`Wymiana CAPD ${index + 1}`)}`,
+        `DESCRIPTION:${escapeCalendarText(description)}`,
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        "DESCRIPTION:Przypomnienie o zaplanowanej wymianie CAPD",
+        "TRIGGER:-PT10M",
+        "END:VALARM",
+        "END:VEVENT"
+      ];
+    }).flat();
+  const calendar = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//HealthTracker//Harmonogram CAPD//PL",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    "X-WR-CALNAME:Harmonogram CAPD",
+    "X-WR-TIMEZONE:Europe/Warsaw",
+    ...timezone,
+    ...events,
+    "END:VCALENDAR"
+  ].map(foldCalendarLine).join("\r\n");
+  const blob = new Blob([calendar], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `harmonogram-capd-${schedule.effective_from}.ics`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function updateExchangeControls() {
   const rows = [...exchangeRows.querySelectorAll(".exchange-row")];
   rows.forEach((row, index) => {
@@ -154,12 +264,15 @@ function renderSchedules() {
     const note = schedule.note
       ? `<p class="mt-3 whitespace-pre-wrap text-xs text-slate-400">${escapeHtml(schedule.note)}</p>`
       : "";
-    const actions = canWrite ? `
-      <div class="flex shrink-0 gap-2">
-        <button type="button" data-action="edit" data-id="${escapeHtml(schedule.id)}" class="rounded bg-sky-900/70 hover:bg-sky-800 px-2.5 py-1 text-xs text-sky-200">Edytuj</button>
-        <button type="button" data-action="delete" data-id="${escapeHtml(schedule.id)}" class="rounded bg-rose-950/70 hover:bg-rose-900 px-2.5 py-1 text-xs text-rose-300">Usuń</button>
+    const actions = `
+      <div class="flex shrink-0 flex-wrap gap-2">
+        <button type="button" data-action="calendar" data-id="${escapeHtml(schedule.id)}" class="rounded bg-emerald-950/70 hover:bg-emerald-900 px-2.5 py-1 text-xs text-emerald-300">Pobierz do kalendarza (.ics)</button>
+        ${canWrite ? `
+          <button type="button" data-action="edit" data-id="${escapeHtml(schedule.id)}" class="rounded bg-sky-900/70 hover:bg-sky-800 px-2.5 py-1 text-xs text-sky-200">Edytuj</button>
+          <button type="button" data-action="delete" data-id="${escapeHtml(schedule.id)}" class="rounded bg-rose-950/70 hover:bg-rose-900 px-2.5 py-1 text-xs text-rose-300">Usuń</button>
+        ` : ""}
       </div>
-    ` : "";
+    `;
     return `
       <article class="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
@@ -301,9 +414,19 @@ scheduleForm.addEventListener("submit", async event => {
 
 scheduleList.addEventListener("click", async event => {
   const button = event.target.closest("button[data-action][data-id]");
-  if (!button || !window.healthTrackerPermissions?.canWriteData("pd_schedule")) return;
+  if (!button) return;
   const schedule = schedules.find(item => item.id === button.dataset.id);
   if (!schedule) return;
+  if (button.dataset.action === "calendar") {
+    try {
+      downloadScheduleCalendar(schedule);
+      scheduleStatus.textContent = "Pobrano plik harmonogramu do kalendarza.";
+    } catch (error) {
+      scheduleStatus.textContent = `Nie udało się wygenerować pliku kalendarza: ${error.message}`;
+    }
+    return;
+  }
+  if (!window.healthTrackerPermissions?.canWriteData("pd_schedule")) return;
   if (button.dataset.action === "edit") {
     editSchedule(schedule);
     return;
