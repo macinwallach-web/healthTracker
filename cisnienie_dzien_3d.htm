@@ -102,6 +102,10 @@
           <button id="chart-mode-toggle" type="button" class="px-3 py-2 text-xs font-medium rounded-lg bg-indigo-700 hover:bg-indigo-600 text-white transition">Powierzchnia 3D</button>
         </div>
         <p id="chart-description" class="text-xs text-slate-400 mb-4">Domyślnie widok 2D z góry: X — data, Y — godzina, kolor — wybrana wartość. Przycisk przełącza na powierzchnię 3D.</p>
+        <div id="pressure-color-legend" class="mb-4 rounded-lg border border-slate-800 bg-slate-950/60 p-3" aria-label="Legenda kolorów ciśnienia">
+          <p class="mb-2 text-xs text-slate-400">Kolory orientacyjne wg kategorii dla wybranego parametru u dorosłych (mmHg). Klasyfikacja całego pomiaru zależy też od drugiego parametru; pojedynczy pomiar nie stanowi diagnozy.</p>
+          <div id="pressure-color-legend-items" class="flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-300"></div>
+        </div>
         <div id="pressure-chart" class="h-[34rem] w-full" aria-label="Mapa ciśnienia od góry"></div>
         <div class="mt-4 border-t border-slate-800 pt-3">
           <h4 class="text-xs font-semibold text-amber-300">Zdarzenia w wybranym zakresie</h4>
@@ -133,6 +137,19 @@
       diastolic: { field: "diastolic", label: "Ciśnienie rozkurczowe", unit: "mmHg" },
       pulse: { field: "pulse", label: "Tętno", unit: "uderzeń/min" }
     };
+    const PRESSURE_CATEGORIES = [
+      { label: "Niskie", systolic: "<90", diastolic: "<60", color: "#38bdf8" },
+      { label: "Optymalne", systolic: "90–119", diastolic: "60–79", color: "#22c55e" },
+      { label: "Prawidłowe", systolic: "120–129", diastolic: "80–84", color: "#84cc16" },
+      { label: "Wysokie prawidłowe", systolic: "130–139", diastolic: "85–89", color: "#eab308" },
+      { label: "Nadciśnienie 1. stopnia", systolic: "140–159", diastolic: "90–99", color: "#f97316" },
+      { label: "Nadciśnienie 2. stopnia", systolic: "160–179", diastolic: "100–109", color: "#ef4444" },
+      { label: "Nadciśnienie 3. stopnia", systolic: "≥180", diastolic: "≥110", color: "#b91c1c" }
+    ];
+    const PRESSURE_SCALE_RANGES = {
+      systolic: { min: 70, max: 200, thresholds: [90, 120, 130, 140, 160, 180] },
+      diastolic: { min: 40, max: 130, thresholds: [60, 80, 85, 90, 100, 110] }
+    };
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
@@ -147,6 +164,8 @@
     const healthEventList = document.getElementById("health-event-list");
     const chartModeToggle = document.getElementById("chart-mode-toggle");
     const chartElement = document.getElementById("pressure-chart");
+    const pressureColorLegend = document.getElementById("pressure-color-legend");
+    const pressureColorLegendItems = document.getElementById("pressure-color-legend-items");
     const urlParams = new URLSearchParams(window.location.search);
     let selectedMetric = ["systolic", "diastolic", "pulse"].includes(urlParams.get("metric"))
       ? urlParams.get("metric")
@@ -176,6 +195,30 @@
         "aria-label",
         is3d ? "Trójwymiarowy wykres ciśnienia" : "Mapa ciśnienia od góry"
       );
+    }
+    function updatePressureColorLegend() {
+      if (selectedMetric === "pulse") {
+        pressureColorLegend.classList.add("hidden");
+        return;
+      }
+      pressureColorLegend.classList.remove("hidden");
+      pressureColorLegendItems.innerHTML = PRESSURE_CATEGORIES.map(category => `
+        <span class="inline-flex items-center gap-1.5">
+          <span class="h-3 w-3 rounded-sm" style="background-color:${category.color}" aria-hidden="true"></span>
+          ${category.label} (${category[selectedMetric]})
+        </span>
+      `).join("");
+    }
+    function getPressureColorScale(metricKey) {
+      const { min, max, thresholds } = PRESSURE_SCALE_RANGES[metricKey];
+      const colors = PRESSURE_CATEGORIES.map(category => category.color);
+      const colorscale = [[0, colors[0]]];
+      thresholds.forEach((threshold, index) => {
+        const position = (threshold - min) / (max - min);
+        colorscale.push([position, colors[index]], [position, colors[index + 1]]);
+      });
+      colorscale.push([1, colors[colors.length - 1]]);
+      return { min, max, thresholds, colorscale };
     }
     updateViewLink();
     updateMetricButtons();
@@ -251,6 +294,17 @@
         byDay.get(key).push(record);
       });
       const metric = METRICS[selectedMetric] ?? METRICS.systolic;
+      const pressureScale = selectedMetric === "pulse" ? null : getPressureColorScale(selectedMetric);
+      const colorscale = pressureScale?.colorscale ?? "Viridis";
+      const colorbar = {
+        title: { text: metric.unit, font: { color: "#cbd5e1" } },
+        tickfont: { color: "#cbd5e1" },
+        ...(pressureScale ? {
+          tickmode: "array",
+          tickvals: pressureScale.thresholds,
+          ticktext: pressureScale.thresholds.map(String)
+        } : {})
+      };
       const days = [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b));
       const dates = days.map(([key]) => new Date(`${key}T12:00:00`));
       const dayCoordinates = days.map(([key]) => {
@@ -294,12 +348,10 @@
         y: surfaceY,
         z: surfaceZ,
         customdata: surfaceCustomdata,
-        colorscale: "Viridis",
+        colorscale,
+        ...(pressureScale ? { cmin: pressureScale.min, cmax: pressureScale.max, cauto: false } : {}),
         opacity: 0.95,
-        colorbar: {
-          title: { text: metric.unit, font: { color: "#cbd5e1" } },
-          tickfont: { color: "#cbd5e1" }
-        },
+        colorbar,
         hovertemplate: "%{customdata}<br>%{x:.1f} h<br>" +
           `${metric.label}: %{z:.1f} ${metric.unit}<extra></extra>`
       };
@@ -309,11 +361,9 @@
         y: timeGrid,
         z: heatmapZ,
         customdata: heatmapCustomdata,
-        colorscale: "Viridis",
-        colorbar: {
-          title: { text: metric.unit, font: { color: "#cbd5e1" } },
-          tickfont: { color: "#cbd5e1" }
-        },
+        colorscale,
+        ...(pressureScale ? { zmin: pressureScale.min, zmax: pressureScale.max, zauto: false } : {}),
+        colorbar,
         hovertemplate: "%{customdata}<br>%{y:.1f} h<br>" +
           `${metric.label}: %{z:.1f} ${metric.unit}<extra></extra>`
       };
@@ -424,6 +474,7 @@
       document.getElementById("day-count").textContent = String(days.length);
       document.getElementById("measurement-count").textContent = String(records.length);
       document.getElementById("chart-title").textContent = metric.label;
+      updatePressureColorLegend();
       renderEventsForRange();
       Plotly.react(chartElement, traces, chartMode === "3d" ? layout3d : layout2d, {
         responsive: true,
