@@ -636,13 +636,13 @@ void drawInflowCountdownScreen(unsigned long remainingSeconds) {
   M5.Display.setTextDatum(middle_center);
   M5.Display.setTextColor(CYAN, BLACK);
   M5.Display.setTextSize(2);
-  M5.Display.drawString("Czas orientacyjny", cx, cy - 45);
+  M5.Display.drawString("Pozostalo (szac.)", cx, cy - 45);
   M5.Display.setTextColor(WHITE, BLACK);
   M5.Display.setTextSize(5);
   M5.Display.drawString(timeText, cx, cy + 5);
   M5.Display.setTextColor(YELLOW, BLACK);
   M5.Display.setTextSize(2);
-  M5.Display.drawString("Pozostalo", cx, cy + 60);
+  M5.Display.drawString("Zacisk pozostaje otwarty", cx, cy + 60);
 }
 
 void drawModeSelectScreen(int secLeft) {
@@ -717,7 +717,7 @@ bool calculateInflowEstimateMs(unsigned long& estimateMs) {
   }
 
   // Approximate solution volume as bag mass in grams; the current reading includes packaging.
-  // TODO: Add a second scale under the inflow bag to measure inflow directly.
+  // TODO: Add a second scale under the inflow bag to confirm actual flow and its end.
   const double estimatedVolumeMl = static_cast<double>(g_prevFreshWeightKg) * 1000.0;
   const double averageFlowMlPerMin =
       static_cast<double>(g_drainFinalMassKg) * 60000.0 / g_drainDurationSec;
@@ -738,6 +738,9 @@ bool performTare(bool showHygieneReminder = true) {
       drawHandHygieneScreen();
       delay(3000);
     }
+    drawCenteredScreen("SPRAWDZ WORKI", CYAN, "Termin i brak uszkodzen", WHITE,
+                       "Zmieszaj obie komory", YELLOW);
+    delay(3000);
     drawCenteredScreen("1. PRZYGOTOWANIE", YELLOW,
                        "Przygotuj worki i zestaw", WHITE,
                        "Oproznij wage: tarowanie", CYAN,
@@ -803,20 +806,28 @@ void showInflowEndGuidance() {
   playBeep(1500, 200, 3, 80);
 
   drawCenteredScreen("CZAS MINAL", ORANGE, "Sprawdz koniec wplywu", WHITE,
-                     "To tylko szacunek", YELLOW);
+                     "Jesli trwa, poczekaj", YELLOW);
   delay(3000);
 
   drawHandHygieneScreen();
   delay(3000);
 
-  drawCenteredScreen("PO WPLYWIE", YELLOW, "Ustaw DISC na PIN", WHITE,
+  drawCenteredScreen("PO ZAKONCZENIU", YELLOW, "Ustaw DISC na PIN", WHITE,
                      "Zamknij bialy zacisk", CYAN);
   delay(3000);
 
-  drawCenteredScreen("NOWY KOREK", GREEN, "Odlacz przewod od DISC", WHITE,
-                     "Zaloz nowy korek", CYAN);
+  drawCenteredScreen("KOREK OCHRONNY", GREEN, "Oslone z nowego", WHITE,
+                     "Nakrec na stary korek", CYAN);
   delay(3000);
 
+  drawCenteredScreen("NOWY KOREK", GREEN, "Odlacz przewod od DISC", WHITE,
+                     "Przykrec do nowego korka", CYAN);
+  delay(3000);
+
+  drawCenteredScreen("ZAMKNIJ DISC", GREEN, "Uzyj oslonki ochronnej", WHITE);
+  delay(3000);
+
+  // TODO: Add dialysate turbidity detection; warn to retain cloudy/bloody dialysate and contact the center.
   performTare(false);
   g_drainStarted = false;
   g_inflowEstimateValid = false;
@@ -851,7 +862,7 @@ void loopInflowEstimate() {
 }
 
 // --- Ekran cyklu PD (przeniesiony z waga_PD.ino na M5Unified) ---
-void drawPdStatusScreen(float weightKg, const char* stepTitle, uint16_t headerColor, const char* instruction, const char* extraInfo = "") {
+void drawPdStatusScreen(float weightKg, const char* stepTitle, uint16_t headerColor, const char* instruction, const char* extraInfo = "", const char* actionHint = "") {
   M5.Display.fillRect(0, 0, 320, 32, headerColor);
   M5.Display.setTextPadding(0);
   M5.Display.setTextDatum(top_left);
@@ -878,6 +889,12 @@ void drawPdStatusScreen(float weightKg, const char* stepTitle, uint16_t headerCo
   M5.Display.setTextColor(YELLOW, BLACK);
   M5.Display.setTextSize(2);
   M5.Display.drawString(extraInfo, 160, 148);
+
+  if (strlen(actionHint) > 0) {
+    M5.Display.setTextColor(LIGHTGREY, BLACK);
+    M5.Display.setTextSize(1);
+    M5.Display.drawString(actionHint, 160, 177);
+  }
 
   // Dolny pasek awaryjny
   M5.Display.setTextPadding(0);
@@ -1481,7 +1498,10 @@ void loopPdCycle() {
       const char* drainInstruction = g_isStabilizing
                                        ? "Czekaj na zero"
                                        : (g_drainStarted ? "Pomiar wyplywu" : "Otworz zacisk");
-      drawPdStatusScreen(drainedMassKg, "3. WYPLYW", MAROON, drainInstruction, extra);
+      const char* drainHint = (g_drainStarted && !g_isStabilizing)
+                                ? "Po wyplywie podnies worek"
+                                : "";
+      drawPdStatusScreen(drainedMassKg, "3. WYPLYW", MAROON, drainInstruction, extra, drainHint);
       break;
     }
 
@@ -1514,7 +1534,8 @@ void loopPdCycle() {
         break;
       }
 
-      drawPdStatusScreen(weightKg, "4. PRZEPL.", PURPLE, "Przeplukanie", extra);
+      drawPdStatusScreen(weightKg, "4. PRZEPL.", PURPLE, "Przeplukanie", extra,
+                         "Zacisk pozostaje otwarty");
       break;
     }
 
