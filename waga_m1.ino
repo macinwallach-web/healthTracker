@@ -4,6 +4,7 @@
 #include <WiFiClientSecure.h>
 #include <Preferences.h>
 #include <math.h>
+#include <limits.h>
 #include <time.h>
 #include <driver/gpio.h>
 #include <esp_sleep.h>
@@ -45,10 +46,10 @@ const float PD_MIN_BAG_WEIGHT_KG        = 0.500f; // Minimalna masa worka ze św
 const float PD_ZERO_THRESHOLD_KG        = 0.100f; // Tolerancja zera (100 g)
 const float PD_DRAIN_START_KG           = 0.050f; // Próg wykrycia początku drenażu (50 g)
 const float PD_STABILITY_WINDOW_KG      = 0.020f; // Okno stabilizacji pomiaru (±20 g)
-const float PD_FLUSH_DELTA_KG           = 0.100f; // Próg zakończenia płukania układu (100 g)
+const float PD_FLUSH_DELTA_KG           = 0.100f; // Próg wykrycia przyrostu podczas przepłukania (100 g)
 const unsigned long PD_FRESH_STABLE_MS      = 3000;
 const unsigned long PD_ZERO_STABLE_MS       = 1500;
-const unsigned long PD_DRAIN_POST_STABLE_MS = 30000;
+const unsigned long PD_DRAIN_ZERO_CONFIRM_MS = 5000;
 
 // --- Konfiguracja czasu NTP (Polska) ---
 const char* NTP_SERVER = "pool.ntp.org";
@@ -67,7 +68,8 @@ enum CycleState {
   STATE_WEIGH_FRESH,
   STATE_WAIT_ZERO,
   STATE_DRAINING,
-  STATE_FLUSHING
+  STATE_FLUSHING,
+  STATE_INFUSING
 };
 
 // --- Zmienne globalne ---
@@ -101,7 +103,14 @@ bool g_drainStarted = false;
 unsigned long g_drainStartMs = 0;
 unsigned long g_drainDurationSec = 0;
 float g_drainBaseWeightKg = 0.0f;
+float g_drainFinalMassKg = 0.0f;
 float g_flushStartWeightKg = 0.0f;
+unsigned long g_inflowStartMs = 0;
+unsigned long g_inflowEstimatedMs = 0;
+unsigned long g_inflowLastShownSec = 0;
+bool g_inflowEstimateValid = false;
+bool g_inflowCountdownDrawn = false;
+bool g_inflowErrorShown = false;
 
 // Pamięć poprzedniego worka do obliczeń UF w trybie PD
 float g_prevFreshWeightKg = 0.0f;
@@ -570,7 +579,7 @@ float readFilteredWeightKg(bool debugLog = false) {
 }
 
 // --- Ekran wspólny ---
-void drawCenteredScreen(const char* line1, uint16_t col1, const char* line2 = "", uint16_t col2 = WHITE, const char* line3 = "", uint16_t col3 = DARKGREY) {
+void drawCenteredScreen(const char* line1, uint16_t col1, const char* line2 = "", uint16_t col2 = WHITE, const char* line3 = "", uint16_t col3 = DARKGREY, const char* line4 = "", uint16_t col4 = LIGHTGREY) {
   M5.Display.fillScreen(BLACK);
   M5.Display.setTextDatum(middle_center);
   M5.Display.setTextPadding(0);
@@ -590,6 +599,50 @@ void drawCenteredScreen(const char* line1, uint16_t col1, const char* line2 = ""
     M5.Display.setTextSize(2);
     M5.Display.drawString(line3, cx, cy + 45);
   }
+
+  if (strlen(line4) > 0) {
+    M5.Display.setTextColor(col4, BLACK);
+    M5.Display.setTextSize(2);
+    M5.Display.drawString(line4, cx, cy + 75);
+  }
+}
+
+void drawHandHygieneScreen() {
+  M5.Display.fillScreen(CYAN);
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.setTextPadding(0);
+  M5.Display.setTextColor(BLACK, CYAN);
+  M5.Display.setTextSize(3);
+  M5.Display.drawString("HIGIENA RAK", cx, cy - 30);
+  M5.Display.setTextSize(2);
+  M5.Display.drawString("Umyj i zdezynfekuj rece", cx, cy + 5);
+  M5.Display.setTextSize(3);
+  M5.Display.drawString("Zaloz maseczke", cx, cy + 50);
+}
+
+void drawInflowCountdownScreen(unsigned long remainingSeconds) {
+  char timeText[16];
+  snprintf(timeText, sizeof(timeText), "%lu:%02lu",
+           remainingSeconds / 60UL, remainingSeconds % 60UL);
+
+  M5.Display.fillScreen(BLACK);
+  M5.Display.fillRect(0, 0, 320, 32, PURPLE);
+  M5.Display.setTextPadding(0);
+  M5.Display.setTextDatum(top_left);
+  M5.Display.setTextColor(WHITE, PURPLE);
+  M5.Display.setTextSize(2);
+  M5.Display.drawString("5. WPLYW", 8, 8);
+
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.setTextColor(CYAN, BLACK);
+  M5.Display.setTextSize(2);
+  M5.Display.drawString("Czas orientacyjny", cx, cy - 45);
+  M5.Display.setTextColor(WHITE, BLACK);
+  M5.Display.setTextSize(5);
+  M5.Display.drawString(timeText, cx, cy + 5);
+  M5.Display.setTextColor(YELLOW, BLACK);
+  M5.Display.setTextSize(2);
+  M5.Display.drawString("Pozostalo", cx, cy + 60);
 }
 
 void drawModeSelectScreen(int secLeft) {
@@ -656,9 +709,42 @@ void resetStabilityTracker() {
   g_stableSinceMs = 0;
 }
 
-bool performTare() {
-  const char* tareTitle = (g_mode == MODE_PD_SCALE) ? "1. TAROWANIE" : "TAROWANIE...";
-  drawCenteredScreen(tareTitle, YELLOW, "Oproznij wage", WHITE);
+bool calculateInflowEstimateMs(unsigned long& estimateMs) {
+  if (!g_hasPrevFresh || g_drainDurationSec == 0 ||
+      !isfinite(g_prevFreshWeightKg) || g_prevFreshWeightKg <= 0.0f ||
+      !isfinite(g_drainFinalMassKg) || g_drainFinalMassKg <= 0.0f) {
+    return false;
+  }
+
+  // Approximate solution volume as bag mass in grams; the current reading includes packaging.
+  // TODO: Add a second scale under the inflow bag to measure inflow directly.
+  const double estimatedVolumeMl = static_cast<double>(g_prevFreshWeightKg) * 1000.0;
+  const double averageFlowMlPerMin =
+      static_cast<double>(g_drainFinalMassKg) * 60000.0 / g_drainDurationSec;
+  const double durationMs = estimatedVolumeMl / averageFlowMlPerMin * 60000.0;
+  if (!isfinite(averageFlowMlPerMin) || averageFlowMlPerMin <= 0.0 ||
+      !isfinite(durationMs) || durationMs < 1000.0 ||
+      durationMs > static_cast<double>(ULONG_MAX)) {
+    return false;
+  }
+
+  estimateMs = static_cast<unsigned long>(ceil(durationMs));
+  return true;
+}
+
+bool performTare(bool showHygieneReminder = true) {
+  if (g_mode == MODE_PD_SCALE) {
+    if (showHygieneReminder) {
+      drawHandHygieneScreen();
+      delay(3000);
+    }
+    drawCenteredScreen("1. PRZYGOTOWANIE", YELLOW,
+                       "Przygotuj worki i zestaw", WHITE,
+                       "Oproznij wage: tarowanie", CYAN,
+                       "Zacisk zamkniety", LIGHTGREY);
+  } else {
+    drawCenteredScreen("TAROWANIE...", YELLOW, "Oproznij wage", WHITE);
+  }
   delay(1500);
 
   bool gotAny = false;
@@ -713,6 +799,57 @@ bool performTare() {
   return true;
 }
 
+void showInflowEndGuidance() {
+  playBeep(1500, 200, 3, 80);
+
+  drawCenteredScreen("CZAS MINAL", ORANGE, "Sprawdz koniec wplywu", WHITE,
+                     "To tylko szacunek", YELLOW);
+  delay(3000);
+
+  drawHandHygieneScreen();
+  delay(3000);
+
+  drawCenteredScreen("PO WPLYWIE", YELLOW, "Ustaw DISC na PIN", WHITE,
+                     "Zamknij bialy zacisk", CYAN);
+  delay(3000);
+
+  drawCenteredScreen("NOWY KOREK", GREEN, "Odlacz przewod od DISC", WHITE,
+                     "Zaloz nowy korek", CYAN);
+  delay(3000);
+
+  performTare(false);
+  g_drainStarted = false;
+  g_inflowEstimateValid = false;
+  g_pdState = STATE_WEIGH_FRESH;
+}
+
+void loopInflowEstimate() {
+  if (!g_inflowEstimateValid) {
+    if (!g_inflowErrorShown) {
+      drawCenteredScreen("BRAK ESTYMACJI", RED, "Czas wplywu nieznany", WHITE,
+                         "BtnB: pomin szacunek", YELLOW);
+      playBeep(400, 90, 2);
+      g_inflowErrorShown = true;
+    }
+    return;
+  }
+
+  unsigned long elapsedMs = millis() - g_inflowStartMs;
+  if (elapsedMs >= g_inflowEstimatedMs) {
+    showInflowEndGuidance();
+    return;
+  }
+
+  unsigned long remainingMs = g_inflowEstimatedMs - elapsedMs;
+  unsigned long remainingSec = remainingMs / 1000UL;
+  if ((remainingMs % 1000UL) > 0) remainingSec++;
+  if (!g_inflowCountdownDrawn || remainingSec != g_inflowLastShownSec) {
+    drawInflowCountdownScreen(remainingSec);
+    g_inflowLastShownSec = remainingSec;
+    g_inflowCountdownDrawn = true;
+  }
+}
+
 // --- Ekran cyklu PD (przeniesiony z waga_PD.ino na M5Unified) ---
 void drawPdStatusScreen(float weightKg, const char* stepTitle, uint16_t headerColor, const char* instruction, const char* extraInfo = "") {
   M5.Display.fillRect(0, 0, 320, 32, headerColor);
@@ -729,7 +866,7 @@ void drawPdStatusScreen(float weightKg, const char* stepTitle, uint16_t headerCo
   M5.Display.setTextPadding(320);
 
   M5.Display.setTextColor(CYAN, BLACK);
-  M5.Display.setTextSize(2);
+  M5.Display.setTextSize(3);
   M5.Display.drawString(instruction, 160, 44);
 
   char wStr[24];
@@ -1170,7 +1307,8 @@ void loopPdCycle() {
   if (M5.BtnB.wasPressed()) {
     // Ręczne przejście do kolejnego stanu w razie potrzeby
     resetStabilityTracker();
-    g_pdState = static_cast<CycleState>((g_pdState + 1) % 5);
+    g_inflowEstimateValid = false;
+    g_pdState = static_cast<CycleState>((g_pdState + 1) % 6);
     M5.Display.fillScreen(BLACK);
     return;
   }
@@ -1178,12 +1316,19 @@ void loopPdCycle() {
     // Pełny reset cyklu od kroku 1
     performTare();
     g_drainStarted = false;
+    g_inflowEstimateValid = false;
     g_pdState = STATE_WEIGH_FRESH;
     return;
   }
 
   if (!g_tared) {
     delay(100);
+    return;
+  }
+
+  if (g_pdState == STATE_INFUSING) {
+    loopInflowEstimate();
+    delay(80);
     return;
   }
 
@@ -1235,13 +1380,13 @@ void loopPdCycle() {
       } else {
         resetStabilityTracker();
       }
-      drawPdStatusScreen(weightKg, "2. SWIEZY PLYN", DARKGREEN, "Wazenie nowego worka", extra);
+      drawPdStatusScreen(weightKg, "2. ROZTWOR", DARKGREEN, "Wazenie worka", extra);
       break;
     }
 
     // KROK 3a: Oczekiwanie na powrót wagi do ~0 po zdjęciu świeżego worka
     case STATE_WAIT_ZERO: {
-      const char* extra = "Zdejmij worek (do 0)";
+      const char* extra = "Zdejmij worek";
       if (fabsf(weightKg) <= PD_ZERO_THRESHOLD_KG) {
         if (!g_isStabilizing) {
           g_stableSinceMs = millis();
@@ -1258,52 +1403,59 @@ void loopPdCycle() {
       } else {
         resetStabilityTracker();
       }
-      drawPdStatusScreen(weightKg, "3. CZEKAJ NA 0", NAVY, "Oczekiwanie na ~0.000 kg", extra);
+      drawPdStatusScreen(weightKg, "3. ZERO BAZY", NAVY, "Czekaj na zero", extra);
       break;
     }
 
-    // KROK 3b: Pomiar drenowania, czasu przepływu, stabilizacja + 5s odczekania, obliczenie UF
+    // KROK 3b: Pomiar drenowania; koniec po powrocie masy do zera na 5 sekund
     case STATE_DRAINING: {
       float drainedMassKg = weightKg - g_drainBaseWeightKg;
-      char extra[48] = "Oczekiwanie na wyplyw...";
+      char extra[48] = "";
 
       if (!g_drainStarted) {
         if (drainedMassKg >= PD_DRAIN_START_KG) {
           g_drainStarted = true;
           g_drainStartMs = millis();
+          g_drainFinalMassKg = drainedMassKg;
           resetStabilityTracker();
         }
       } else {
-        unsigned long elapsedSec = (millis() - g_drainStartMs) / 1000UL;
-        float flowRate = (elapsedSec > 0) ? ((drainedMassKg * 1000.0f) / (elapsedSec / 60.0f)) : 0.0f;
-
-        if (!g_isStabilizing || fabsf(weightKg - g_refStableWeight) > PD_STABILITY_WINDOW_KG) {
-          g_refStableWeight = weightKg;
-          g_stableSinceMs = millis();
-          g_isStabilizing = true;
-          snprintf(extra, sizeof(extra), "Czas: %lus | %.0f g/min", elapsedSec, flowRate);
+        unsigned long nowMs = millis();
+        bool nearZero = fabsf(drainedMassKg) <= PD_ZERO_THRESHOLD_KG
+                        && g_drainFinalMassKg > PD_ZERO_THRESHOLD_KG;
+        if (nearZero) {
+          if (!g_isStabilizing) {
+            g_stableSinceMs = nowMs;
+            g_isStabilizing = true;
+          }
         } else {
-          unsigned long postStableMs = millis() - g_stableSinceMs;
-          float remainSec = (postStableMs < PD_DRAIN_POST_STABLE_MS)
-                              ? ((PD_DRAIN_POST_STABLE_MS - postStableMs) / 1000.0f)
-                              : 0.0f;
-          snprintf(extra, sizeof(extra), "Koniec za: %.1fs (%.0fg/m)", remainSec, flowRate);
+          g_drainFinalMassKg = drainedMassKg;
+          resetStabilityTracker();
+        }
 
-          if (postStableMs >= PD_DRAIN_POST_STABLE_MS) {
-            g_drainDurationSec = elapsedSec;
-            float finalFlowRate = (g_drainDurationSec > 0) ? ((drainedMassKg * 1000.0f) / (g_drainDurationSec / 60.0f)) : 0.0f;
+        unsigned long elapsedSec = (nowMs - g_drainStartMs) / 1000UL;
+        float flowRate = (elapsedSec > 0) ? ((drainedMassKg * 1000.0f) / (elapsedSec / 60.0f)) : 0.0f;
+        if (g_isStabilizing) {
+          unsigned long nearZeroMs = nowMs - g_stableSinceMs;
+          snprintf(extra, sizeof(extra), "Masa ~0: %.1f/5s", nearZeroMs / 1000.0f);
+
+          if (nearZeroMs >= PD_DRAIN_ZERO_CONFIRM_MS) {
+            g_drainDurationSec = (g_stableSinceMs - g_drainStartMs) / 1000UL;
+            float finalFlowRate = (g_drainDurationSec > 0)
+                                    ? ((g_drainFinalMassKg * 1000.0f) / (g_drainDurationSec / 60.0f))
+                                    : 0.0f;
 
             // Obliczenie ultrafiltracji: aktualny drenaż minus poprzedni świeży worek
             float ufKg = 0.0f;
             char ufBuf[32] = "";
             if (g_hasPrevFresh) {
-              ufKg = drainedMassKg - g_prevFreshWeightKg;
+              ufKg = g_drainFinalMassKg - g_prevFreshWeightKg;
               snprintf(ufBuf, sizeof(ufBuf), "UF: %+.0f ml", ufKg * 1000.0f);
             }
 
             drawCenteredScreen("Zapis drenazu...", YELLOW, ufBuf, WHITE);
 
-            bool ok = sendRecordToFirestore("drain", drainedMassKg, ufKg, g_drainDurationSec, finalFlowRate);
+            bool ok = sendRecordToFirestore("drain", g_drainFinalMassKg, ufKg, g_drainDurationSec, finalFlowRate);
             playBeep(1500, 200, ok ? 2 : 3, 80);
 
             // Teraz aktualny świeży worek (z kroku 2) staje się "poprzednim" dla kolejnego cyklu
@@ -1315,42 +1467,59 @@ void loopPdCycle() {
               prefs.putBool("has_next", false);
             }
 
-            // Przejście do kroku 4 (czyszczenie układu / płukanie drenu)
+            // Przejście do kroku 4 (przepłukanie drenu)
             g_flushStartWeightKg = weightKg;
             resetStabilityTracker();
             M5.Display.fillScreen(BLACK);
             g_pdState = STATE_FLUSHING;
             break;
           }
+        } else {
+          snprintf(extra, sizeof(extra), "Czas: %lus | %.0f g/min", elapsedSec, flowRate);
         }
       }
-      drawPdStatusScreen(drainedMassKg, "3. DRENOWANIE", MAROON, g_drainStarted ? "Pomiar przeplywu..." : "Podlacz drenaz", extra);
+      const char* drainInstruction = g_isStabilizing
+                                       ? "Czekaj na zero"
+                                       : (g_drainStarted ? "Pomiar wyplywu" : "Otworz zacisk");
+      drawPdStatusScreen(drainedMassKg, "3. WYPLYW", MAROON, drainInstruction, extra);
       break;
     }
 
-    // KROK 4: Czyszczenie układu - sygnał dźwiękowy po wzroście masy o PD_FLUSH_DELTA_KG
+    // KROK 4: Wykrycie przyrostu masy podczas przepłukania
     case STATE_FLUSHING: {
       float flushDeltaKg = weightKg - g_flushStartWeightKg;
       char extra[48];
-      snprintf(extra, sizeof(extra), "Przyrost: %.1f / %.1f g", flushDeltaKg * 1000.0f, PD_FLUSH_DELTA_KG * 1000.0f);
+      snprintf(extra, sizeof(extra), "Przyrost: %.0f/%.0fg", flushDeltaKg * 1000.0f, PD_FLUSH_DELTA_KG * 1000.0f);
 
       if (flushDeltaKg >= PD_FLUSH_DELTA_KG) {
-        drawCenteredScreen("PLUKANIE OK!", GREEN, "Rozpocznij wplyw plynu", WHITE);
+        g_inflowEstimateValid = calculateInflowEstimateMs(g_inflowEstimatedMs);
+        g_inflowStartMs = millis();
+        g_inflowCountdownDrawn = false;
+        g_inflowErrorShown = false;
 
-        // Sygnał dźwiękowy kończący czyszczenie układu
+        char estimateText[32];
+        if (g_inflowEstimateValid) {
+          unsigned long estimateSec = g_inflowEstimatedMs / 1000UL;
+          if ((g_inflowEstimatedMs % 1000UL) > 0) estimateSec++;
+          snprintf(estimateText, sizeof(estimateText), "Szacunek: %lu:%02lu",
+                   estimateSec / 60UL, estimateSec % 60UL);
+        } else {
+          snprintf(estimateText, sizeof(estimateText), "Czas: nieznany");
+        }
+        drawCenteredScreen("PRZYROST OK", GREEN, "Rozpocznij wplyw", WHITE,
+                           estimateText, CYAN);
         playBeep(2000, 300, 3, 80);
         delay(2000);
-
-        // Powrót do kroku 1/2 na kolejny cykl wymiany
-        performTare();
-        g_drainStarted = false;
-        g_pdState = STATE_WEIGH_FRESH;
+        g_pdState = STATE_INFUSING;
         break;
       }
 
-      drawPdStatusScreen(weightKg, "4. PLUKANIE", PURPLE, "Plukanie drenu...", extra);
+      drawPdStatusScreen(weightKg, "4. PRZEPL.", PURPLE, "Przeplukanie", extra);
       break;
     }
+
+    case STATE_INFUSING:
+      break;
   }
 
   delay(80);
