@@ -266,17 +266,18 @@
 
     tbody tr:nth-child(even) { background: var(--zebra); }
 
-    col.col-date    { width: 7%; }
-    col.col-weight  { width: 7%; }
-    col.col-delta   { width: 7%; }
-    col.col-ex      { width: 11%; }
-    col.col-fluid   { width: 10%; }
-    col.col-drinks  { width: 8%; }
-    col.col-urine   { width: 8%; }
-    col.col-summary { width: 9%; }
+    col.col-date    { width: 6%; }
+    col.col-weight  { width: 14%; }
+    col.col-delta   { width: 6%; }
+    col.col-ex      { width: 10%; }
+    col.col-fluid   { width: 9%; }
+    col.col-drinks  { width: 7%; }
+    col.col-urine   { width: 7%; }
+    col.col-summary { width: 10%; }
 
     .cell-date { font-weight: 700; text-align: center; white-space: nowrap; }
-    .cell-weight { text-align: center; font-weight: 600; white-space: nowrap; }
+    .cell-weight { font-size: 10px; line-height: 1.3; font-weight: 500; }
+    .patient-data-line { display: block; white-space: nowrap; }
     .cell-delta, .cell-drinks, .cell-urine { text-align: center; white-space: nowrap; }
     .cell-delta { font-weight: 600; }
     .cell-ex { text-align: center; font-size: 11.5px; }
@@ -324,6 +325,7 @@
       .ex-uf { font-size: 8.5pt; }
       .ex-time { font-size: 7.5pt; }
       .cell-fluid { font-size: 8pt; }
+      .cell-weight { font-size: 7.5pt; }
       .cell-summary { font-size: 8pt; }
     }
   </style>
@@ -416,7 +418,7 @@
         <thead>
           <tr>
             <th>Dzień</th>
-            <th>Waga pacjenta</th>
+            <th>Pacjent<small>Waga / łydka / rano (06:00–08:30) / min. (08:30–10:00)</small></th>
             <th>Waga delta<small>vs poprzedni dzień</small></th>
             <th>Wymiana 1<small>Wlew / Drenaż / UF</small></th>
             <th>Wymiana 2<small>Wlew / Drenaż / UF</small></th>
@@ -453,7 +455,8 @@
     };
 
     const COLLECTION_NAME = "weights";
-    const DEFAULT_PATIENT_WEIGHT = "85.0 kg";
+    const PRESSURE_COLLECTION = "blood_pressure";
+    const DEFAULT_PATIENT_WEIGHT = "—";
     const DEFAULT_FLUID_LABEL = "1,5% Glukoza 1,22 Ca";
 
     const app = initializeApp(firebaseConfig);
@@ -468,6 +471,10 @@
     const statusText = document.getElementById("status-text");
 
     let unsubscribeSnapshot = null;
+    let unsubscribePressureSnapshot = null;
+    let latestWeightSnapshot = null;
+    let bloodPressureByDay = new Map();
+    let pressureReadError = null;
 
     loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -501,6 +508,8 @@
         loginSection.style.display = "block";
         reportSection.style.display = "none";
         if (unsubscribeSnapshot) unsubscribeSnapshot();
+        if (unsubscribePressureSnapshot) unsubscribePressureSnapshot();
+        latestWeightSnapshot = null;
       }
     });
 
@@ -528,20 +537,98 @@
       `;
     }
 
+    function groupBloodPressureByDay(snapshot) {
+      const readingsByDay = new Map();
+      snapshot.docs.forEach(document => {
+        const data = document.data();
+        const recordedAt = data.recorded_at?.toDate ? data.recorded_at.toDate() : null;
+        const systolic = Number(data.systolic_mmhg);
+        const diastolic = Number(data.diastolic_mmhg);
+        if (!recordedAt || !Number.isFinite(systolic) || !Number.isFinite(diastolic)
+          || systolic <= 0 || diastolic <= 0) return;
+
+        const minutes = recordedAt.getHours() * 60 + recordedAt.getMinutes();
+        const period = minutes >= 6 * 60 && minutes < 8 * 60 + 30
+          ? "morning"
+          : minutes >= 8 * 60 + 30 && minutes < 10 * 60 ? "minimum" : null;
+        if (!period) return;
+
+        const dateKey = recordedAt.toLocaleDateString("sv-SE");
+        if (!readingsByDay.has(dateKey)) {
+          readingsByDay.set(dateKey, { morning: null, minimum: null });
+        }
+        const dayReadings = readingsByDay.get(dateKey);
+        if (!dayReadings[period] || recordedAt < dayReadings[period].recordedAt) {
+          dayReadings[period] = { systolic, diastolic, recordedAt };
+        }
+      });
+      return readingsByDay;
+    }
+
+    function formatPressureReading(reading) {
+      if (!reading) return "—";
+      const time = reading.recordedAt.toLocaleTimeString(window.healthTrackerI18n.locale, {
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+      return `${Math.round(reading.systolic)}/${Math.round(reading.diastolic)} (${time})`;
+    }
+
     function startListeningToFirestore() {
       const q = query(
         collection(db, COLLECTION_NAME),
         orderBy("recorded_at", "desc"),
         limit(300)
       );
+      const pressureQuery = query(
+        collection(db, PRESSURE_COLLECTION),
+        orderBy("recorded_at", "desc"),
+        limit(1000)
+      );
 
-      unsubscribeSnapshot = onSnapshot(q, (snapshot) => {
+      latestWeightSnapshot = null;
+      bloodPressureByDay = new Map();
+      pressureReadError = null;
+      unsubscribeSnapshot = onSnapshot(q, snapshot => {
+        latestWeightSnapshot = snapshot;
+        renderReport(snapshot);
+      }, error => {
+        statusText.textContent = "Błąd Firestore: " + error.message;
+        tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:16px; color:#b91c1c;">Błąd odczytu: ${error.message}</td></tr>`;
+      });
+      unsubscribePressureSnapshot = onSnapshot(pressureQuery, snapshot => {
+        bloodPressureByDay = groupBloodPressureByDay(snapshot);
+        pressureReadError = null;
+        if (latestWeightSnapshot) renderReport(latestWeightSnapshot);
+      }, error => {
+        pressureReadError = error.message;
+        if (latestWeightSnapshot) renderReport(latestWeightSnapshot);
+        else statusText.textContent = "Błąd odczytu ciśnienia: " + error.message;
+      });
+    }
+
+    function renderReport(snapshot) {
         const docsChronological = snapshot.docs.map(doc => doc.data()).reverse();
         const dayMap = new Map();
         const patientWeightByDay = new Map();
         let latestPatientWeight = null;
         let usedCount = 0;
         let fluidEntryCount = 0;
+        const getDay = dateKey => {
+          if (!dayMap.has(dateKey)) {
+            dayMap.set(dateKey, {
+              date: dateKey,
+              patientWeight: null,
+              calfCircumference: null,
+              morningPressure: null,
+              minimumPressure: null,
+              exchanges: [],
+              urineMl: 0,
+              drankMl: 0
+            });
+          }
+          return dayMap.get(dateKey);
+        };
 
         docsChronological.forEach(d => {
           const ts = d.recorded_at && d.recorded_at.toDate ? d.recorded_at.toDate() : null;
@@ -555,7 +642,16 @@
             const wKg = Number(d.weight_kg ?? d.weight ?? 0);
             if (wKg > 0) {
               patientWeightByDay.set(dateKey, wKg);
+              getDay(dateKey).patientWeight = wKg;
               latestPatientWeight = `${wKg.toFixed(1)} kg`;
+            }
+            return;
+          }
+
+          if (d.event_type === "calf_circumference") {
+            const circumferenceCm = Number(d.circumference_cm);
+            if (Number.isFinite(circumferenceCm) && circumferenceCm > 0) {
+              getDay(dateKey).calfCircumference = circumferenceCm;
             }
             return;
           }
@@ -563,16 +659,7 @@
           if (d.event_type === "fluid_balance") {
             const intakeMl = Number(d.intake_ml);
             if (Number.isFinite(intakeMl) && intakeMl > 0) {
-              if (!dayMap.has(dateKey)) {
-                dayMap.set(dateKey, {
-                  date: dateKey,
-                  patientWeight: DEFAULT_PATIENT_WEIGHT,
-                  exchanges: [],
-                  urineMl: 0,
-                  drankMl: 0
-                });
-              }
-              dayMap.get(dateKey).drankMl += intakeMl;
+              getDay(dateKey).drankMl += intakeMl;
               fluidEntryCount++;
             }
             return;
@@ -580,22 +667,13 @@
 
           if (d.event_type !== "drain" && d.event_type !== "lavage_summary" && d.event_type !== "urine") return;
           usedCount++;
-
-          if (!dayMap.has(dateKey)) {
-            dayMap.set(dateKey, {
-              date: dateKey,
-              patientWeight: DEFAULT_PATIENT_WEIGHT,
-              exchanges: [],
-              urineMl: 0,
-              drankMl: 0
-            });
-          }
+          const day = getDay(dateKey);
 
           // Mocz doliczany jest do dobowego UF (bez wpływu na liczbę wymian i przepływ cewnika)
           if (d.event_type === "urine") {
             const urineMl = Number(d.weight_g ?? Math.round(Number(d.weight_kg ?? d.weight ?? 0) * 1000));
             if (urineMl > 0) {
-              dayMap.get(dateKey).urineMl += urineMl;
+              day.urineMl += urineMl;
             }
             return;
           }
@@ -613,7 +691,7 @@
             ? (d.net_uf_ml !== undefined ? Number(d.net_uf_ml) : (outMl - inMl))
             : (d.uf_ml !== undefined ? Number(d.uf_ml) : (outMl - inMl));
 
-          dayMap.get(dateKey).exchanges.push({
+          day.exchanges.push({
             time: timeStr,
             inMl: inMl,
             outMl: outMl,
@@ -623,16 +701,18 @@
           });
         });
 
-        // Uzupełnienie wyświetlanej wagi pacjenta dla dni z pomiarami PD / moczu
-        dayMap.forEach((day, dateKey) => {
-          if (patientWeightByDay.has(dateKey)) {
-            day.patientWeight = `${patientWeightByDay.get(dateKey).toFixed(1)} kg`;
-          }
+        bloodPressureByDay.forEach((readings, dateKey) => {
+          const day = getDay(dateKey);
+          day.morningPressure = readings.morning;
+          day.minimumPressure = readings.minimum;
         });
         document.getElementById("header-patient-weight").textContent = latestPatientWeight || DEFAULT_PATIENT_WEIGHT;
 
         const sortedDays = Array.from(dayMap.values()).sort((a, b) => b.date.localeCompare(a.date));
         statusText.textContent = `Uwzględniono ${usedCount} pomiarów PD/moczu i ${fluidEntryCount} wpisów płynów z ${snapshot.size} pobranych (${sortedDays.length} dni w raporcie)`;
+        if (pressureReadError) {
+          statusText.textContent += ` Błąd odczytu ciśnienia: ${pressureReadError}`;
+        }
 
         if (sortedDays.length === 0) {
           tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:16px;">Brak zakończonych drenaży, pomiarów moczu ani wpisów płynów w kolekcji "${COLLECTION_NAME}".</td></tr>`;
@@ -659,11 +739,18 @@
           const weightDelta = currentWeight !== undefined && previousWeight !== undefined
             ? `${currentWeight - previousWeight >= 0 ? "+" : ""}${(currentWeight - previousWeight).toFixed(1)} kg`
             : "—";
+          const patientWeight = day.patientWeight === null ? "—" : `${day.patientWeight.toFixed(1)} kg`;
+          const calfCircumference = day.calfCircumference === null ? "—" : `${day.calfCircumference.toFixed(1)} cm`;
 
           return `
             <tr>
               <td class="cell-date">${day.date}</td>
-              <td class="cell-weight">${day.patientWeight}</td>
+              <td class="cell-weight">
+                <span class="patient-data-line">Waga: ${patientWeight}</span>
+                <span class="patient-data-line">Łydka: ${calfCircumference}</span>
+                <span class="patient-data-line">Rano: ${formatPressureReading(day.morningPressure)}</span>
+                <span class="patient-data-line">Min.: ${formatPressureReading(day.minimumPressure)}</span>
+              </td>
               <td class="cell-delta">${weightDelta}</td>
               ${renderExchangeCell(list[0])}
               ${renderExchangeCell(list[1])}
@@ -681,10 +768,6 @@
             </tr>
           `;
         }).join("");
-      }, (error) => {
-        statusText.textContent = "Błąd Firestore: " + error.message;
-        tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:16px; color:#b91c1c;">Błąd odczytu: ${error.message}</td></tr>`;
-      });
     }
   </script>
 </body>

@@ -87,7 +87,15 @@
                 </label>
                 <label class="text-xs text-slate-400 lg:col-span-2">
                   Rodzaj i stężenie płynu — jak na zleceniu
-                  <input data-field="solution" type="text" maxlength="120" required placeholder="Nazwa płynu i stężenie" class="block mt-1 w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100" />
+                  <input data-field="solution" type="text" list="pd-solution-options" maxlength="120" required placeholder="Wybierz z listy lub wpisz jak na zleceniu" class="block mt-1 w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-slate-100" />
+                  <datalist id="pd-solution-options">
+                    <option value="stay.safe balance 1,5% glukozy"></option>
+                    <option value="stay.safe balance 2,3% glukozy"></option>
+                    <option value="stay.safe balance 4,25% glukozy"></option>
+                    <option value="stay.safe bicaVera 1,5% glukozy"></option>
+                    <option value="stay.safe bicaVera 2,3% glukozy"></option>
+                    <option value="stay.safe bicaVera 4,25% glukozy"></option>
+                  </datalist>
                 </label>
                 <label class="text-xs text-slate-400">
                   Czas zalegania (min)
