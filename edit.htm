@@ -114,8 +114,8 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import {
-      getFirestore, collection, query, limit, startAfter,
-      getDocs, doc, updateDoc, deleteDoc, Timestamp
+      getFirestore, collection, query, orderBy, limit, startAfter,
+      getDocs, getCountFromServer, doc, updateDoc, deleteDoc, Timestamp
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { getAccessMessage, setAccessMessage } from "./auth-access.js";
 
@@ -147,8 +147,10 @@
     const records = new Map();
 
     let lastVisibleDoc = null;
+    let lastAllVisibleDoc = null;
     let hasMore = true;
     let isLoading = false;
+    let loadingRecordsWithoutDate = false;
     let editingId = null;
 
     function escapeHtml(value) {
@@ -196,6 +198,9 @@
         : `<tr><td colspan="5" class="py-8 text-center text-slate-500">Brak rekordów.</td></tr>`;
 
       loadMoreButton.classList.toggle("hidden", !hasMore);
+      loadMoreButton.textContent = loadingRecordsWithoutDate
+        ? "Wczytaj też rekordy bez daty"
+        : "Wczytaj kolejne rekordy";
     }
 
     function formatDateTimeInput(timestamp) {
@@ -272,16 +277,37 @@
       loadMoreButton.disabled = true;
       statusText.textContent = "Wczytywanie rekordów...";
       try {
-        const pageQuery = lastVisibleDoc
-          ? query(collection(db, COLLECTION_NAME), startAfter(lastVisibleDoc), limit(PAGE_SIZE))
-          : query(collection(db, COLLECTION_NAME), limit(PAGE_SIZE));
+        const recordsCollection = collection(db, COLLECTION_NAME);
+        let pageQuery;
+        if (loadingRecordsWithoutDate) {
+          pageQuery = lastAllVisibleDoc
+            ? query(recordsCollection, startAfter(lastAllVisibleDoc), limit(PAGE_SIZE))
+            : query(recordsCollection, limit(PAGE_SIZE));
+        } else {
+          pageQuery = lastVisibleDoc
+            ? query(recordsCollection, orderBy("recorded_at", "desc"), startAfter(lastVisibleDoc), limit(PAGE_SIZE))
+            : query(recordsCollection, orderBy("recorded_at", "desc"), limit(PAGE_SIZE));
+        }
         const snapshot = await getDocs(pageQuery);
         snapshot.docs.forEach(document => records.set(document.id, document.data()));
-        if (snapshot.docs.length > 0) lastVisibleDoc = snapshot.docs[snapshot.docs.length - 1];
-        hasMore = snapshot.docs.length === PAGE_SIZE;
+        if (loadingRecordsWithoutDate) {
+          if (snapshot.docs.length > 0) lastAllVisibleDoc = snapshot.docs[snapshot.docs.length - 1];
+          hasMore = snapshot.docs.length === PAGE_SIZE;
+        } else {
+          if (snapshot.docs.length > 0) lastVisibleDoc = snapshot.docs[snapshot.docs.length - 1];
+          if (snapshot.docs.length === PAGE_SIZE) {
+            hasMore = true;
+          } else {
+            const countSnapshot = await getCountFromServer(recordsCollection);
+            loadingRecordsWithoutDate = records.size < countSnapshot.data().count;
+            hasMore = loadingRecordsWithoutDate;
+          }
+        }
         renderRecords();
         statusText.textContent = hasMore
-          ? `Wczytano ${records.size} rekordów. Możesz pobrać kolejną stronę.`
+          ? loadingRecordsWithoutDate
+            ? `Wczytano ${records.size} rekordów. Możesz wczytać także rekordy bez daty.`
+            : `Wczytano ${records.size} rekordów. Możesz pobrać kolejną stronę chronologiczną.`
           : `Wczytano wszystkie rekordy (${records.size}).`;
       } catch (error) {
         statusText.textContent = `Błąd odczytu Firestore: ${error.message}`;
@@ -296,7 +322,9 @@
       closeEditor();
       records.clear();
       lastVisibleDoc = null;
+      lastAllVisibleDoc = null;
       hasMore = true;
+      loadingRecordsWithoutDate = false;
       renderRecords();
       await loadNextPage();
     }

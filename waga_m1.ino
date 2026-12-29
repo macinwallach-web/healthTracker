@@ -50,6 +50,7 @@ const float PD_FLUSH_DELTA_KG           = 0.100f; // Próg wykrycia przyrostu po
 const unsigned long PD_FRESH_STABLE_MS      = 3000;
 const unsigned long PD_ZERO_STABLE_MS       = 1500;
 const unsigned long PD_DRAIN_ZERO_CONFIRM_MS = 5000;
+const unsigned long PD_END_GUIDANCE_PAGE_MS  = 8000;
 
 // --- Konfiguracja czasu NTP (Polska) ---
 const char* NTP_SERVER = "pool.ntp.org";
@@ -732,12 +733,10 @@ bool calculateInflowEstimateMs(unsigned long& estimateMs) {
   return true;
 }
 
-bool performTare(bool showHygieneReminder = true) {
+bool performTare() {
   if (g_mode == MODE_PD_SCALE) {
-    if (showHygieneReminder) {
-      drawHandHygieneScreen();
-      delay(3000);
-    }
+    drawHandHygieneScreen();
+    delay(3000);
     drawCenteredScreen("SPRAWDZ WORKI", CYAN, "Termin i brak uszkodzen", WHITE,
                        "Zmieszaj obie komory", YELLOW);
     delay(3000);
@@ -802,36 +801,36 @@ bool performTare(bool showHygieneReminder = true) {
   return true;
 }
 
+void shutdownDevice();
+
 void showInflowEndGuidance() {
   playBeep(1500, 200, 3, 80);
 
   drawCenteredScreen("CZAS MINAL", ORANGE, "Sprawdz koniec wplywu", WHITE,
                      "Jesli trwa, poczekaj", YELLOW);
-  delay(3000);
+  delay(PD_END_GUIDANCE_PAGE_MS);
 
   drawHandHygieneScreen();
-  delay(3000);
+  delay(PD_END_GUIDANCE_PAGE_MS);
 
   drawCenteredScreen("PO ZAKONCZENIU", YELLOW, "Ustaw DISC na PIN", WHITE,
                      "Zamknij bialy zacisk", CYAN);
-  delay(3000);
+  delay(PD_END_GUIDANCE_PAGE_MS);
 
   drawCenteredScreen("KOREK OCHRONNY", GREEN, "Oslone z nowego", WHITE,
                      "Nakrec na stary korek", CYAN);
-  delay(3000);
+  delay(PD_END_GUIDANCE_PAGE_MS);
 
   drawCenteredScreen("NOWY KOREK", GREEN, "Odlacz przewod od DISC", WHITE,
                      "Przykrec do nowego korka", CYAN);
-  delay(3000);
+  delay(PD_END_GUIDANCE_PAGE_MS);
 
-  drawCenteredScreen("ZAMKNIJ DISC", GREEN, "Uzyj oslonki ochronnej", WHITE);
-  delay(3000);
+  drawCenteredScreen("ZAMKNIJ DISC", GREEN, "Uzyj oslonki ochronnej", WHITE,
+                     "Waga wylaczy sie", LIGHTGREY);
+  delay(PD_END_GUIDANCE_PAGE_MS);
 
   // TODO: Add dialysate turbidity detection; warn to retain cloudy/bloody dialysate and contact the center.
-  performTare(false);
-  g_drainStarted = false;
-  g_inflowEstimateValid = false;
-  g_pdState = STATE_WEIGH_FRESH;
+  shutdownDevice();
 }
 
 void loopInflowEstimate() {
