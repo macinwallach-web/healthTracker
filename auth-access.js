@@ -8,6 +8,7 @@ export const ACCESS_PAGES = [
   { id: "index.htm", label: "Panel" },
   { id: "stats.htm", label: "Statystyki" },
   { id: "simulate.htm", label: "Symulacja" },
+  { id: "pd_schedule.htm", label: "Harmonogram PD" },
   { id: "weight.htm", label: "Waga pacjenta" },
   { id: "calf.htm", label: "Obwód łydki" },
   { id: "cisnienie.htm", label: "Ciśnienie" },
@@ -32,6 +33,7 @@ export const WRITE_PERMISSIONS = [
   { id: "blood_pressure", label: "Ciśnienie tętnicze" },
   { id: "device_weight", label: "Pomiary z wagi urządzenia" },
   { id: "other_weights", label: "Inne / starsze wpisy" },
+  { id: "pd_schedule", label: "Harmonogram płynów PD" },
   { id: "health_events", label: "Całodniowe zdarzenia zdrowotne" }
 ];
 
