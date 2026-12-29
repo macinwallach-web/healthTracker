@@ -136,6 +136,36 @@
           </table>
         </div>
       </section>
+
+      <section class="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+        <div class="flex flex-wrap items-end justify-between gap-3 px-5 py-4 border-b border-slate-800">
+          <div>
+            <h3 class="text-sm font-semibold text-white">Lista pomiarów ciśnienia</h3>
+            <p class="text-xs text-slate-400 mt-1">Sortowanie: od najnowszego do najstarszego.</p>
+          </div>
+          <label class="text-xs text-slate-400">
+            Przedział godzinowy
+            <select id="hour-filter" class="block mt-1 px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100">
+              <option value="all">Wszystkie godziny</option>
+            </select>
+          </label>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider text-slate-400 bg-slate-900/50">
+                <th class="py-3 px-4">Data i godzina</th>
+                <th class="py-3 px-4">Skurczowe (mmHg)</th>
+                <th class="py-3 px-4">Rozkurczowe (mmHg)</th>
+                <th class="py-3 px-4">Tętno (/min)</th>
+              </tr>
+            </thead>
+            <tbody id="readings-tbody" class="divide-y divide-slate-800/70 text-sm">
+              <tr><td colspan="4" class="py-6 text-center text-slate-500">Ładowanie pomiarów...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </section>
   </main>
 
@@ -187,6 +217,8 @@
     const rangeSelect = document.getElementById("range-select");
     const metricSelect = document.getElementById("metric-select");
     const summaryTbody = document.getElementById("summary-tbody");
+    const hourFilter = document.getElementById("hour-filter");
+    const readingsTbody = document.getElementById("readings-tbody");
     const healthEventList = document.getElementById("health-event-list");
     const numberFormat = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 });
     let unsubscribeSnapshot = null;
@@ -194,8 +226,16 @@
     let pressureChart = null;
     let currentGroups = new Map();
     let currentDayKeys = [];
+    let currentReadings = [];
     let healthEvents = [];
     const healthEventBandPlugin = createHealthEventBandPlugin(() => currentDayKeys, () => healthEvents);
+
+    TIME_BUCKETS.forEach(bucket => {
+      const option = document.createElement("option");
+      option.value = bucket.key;
+      option.textContent = window.healthTrackerI18n.translate(bucket.label);
+      hourFilter.append(option);
+    });
 
     function renderEventsForRange() {
       const { startDate, endDate } = getEventRange(rangeSelect.value);
@@ -229,6 +269,24 @@
 
     function formatValue(value) {
       return value === null ? "—" : numberFormat.format(value);
+    }
+
+    function renderReadings(records) {
+      const filtered = records
+        .filter(record => hourFilter.value === "all" || TIME_BUCKETS[getTimeBucket(record.recordedAt)].key === hourFilter.value)
+        .sort((a, b) => b.recordedAt - a.recordedAt);
+      readingsTbody.innerHTML = filtered.length
+        ? filtered.map(record => `
+          <tr>
+            <td class="py-3 px-4 whitespace-nowrap text-slate-300">${record.recordedAt.toLocaleString(window.healthTrackerI18n.locale, {
+              day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"
+            })}</td>
+            <td class="py-3 px-4 font-mono text-sky-300">${formatValue(record.systolic)}</td>
+            <td class="py-3 px-4 font-mono text-violet-300">${formatValue(record.diastolic)}</td>
+            <td class="py-3 px-4 font-mono text-emerald-300">${formatValue(record.pulse)}</td>
+          </tr>
+        `).join("")
+        : `<tr><td colspan="4" class="py-6 text-center text-slate-500">${window.healthTrackerI18n.translate("Brak pomiarów dla wybranego przedziału godzinowego.")}</td></tr>`;
     }
 
     function getTimeBucket(date) {
@@ -418,7 +476,9 @@
 
       const groups = makeDailyGroups(records);
       currentGroups = groups;
+      currentReadings = records;
       renderSummary(records, groups);
+      renderReadings(records);
       renderChart(groups);
       statusText.textContent = records.length
         ? `Wyświetlono ${records.length} pomiarów ciśnienia.`
@@ -447,6 +507,7 @@
       unsubscribeSnapshot = onSnapshot(recordsQuery, render, error => {
         statusText.textContent = `Błąd odczytu Firestore: ${error.message}`;
         summaryTbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-rose-400">Nie udało się odczytać pomiarów.</td></tr>`;
+        readingsTbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-rose-400">Nie udało się odczytać pomiarów.</td></tr>`;
       });
     }
 
@@ -457,6 +518,7 @@
     metricSelect.addEventListener("change", () => {
       renderChart(currentGroups);
     });
+    hourFilter.addEventListener("change", () => renderReadings(currentReadings));
 
     loginForm.addEventListener("submit", async event => {
       event.preventDefault();

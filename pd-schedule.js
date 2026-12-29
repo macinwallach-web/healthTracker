@@ -78,6 +78,11 @@ function formatDwell(minutes) {
   return `${hours} godz. ${remainingMinutes} min`;
 }
 
+function minutesSinceMidnight(time) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
 function updateExchangeControls() {
   const rows = [...exchangeRows.querySelectorAll(".exchange-row")];
   rows.forEach((row, index) => {
@@ -132,12 +137,15 @@ function renderSchedules() {
   }
 
   scheduleList.innerHTML = schedules.map(schedule => {
+    const orderedExchanges = [...schedule.exchanges].sort(
+      (a, b) => minutesSinceMidnight(a.time) - minutesSinceMidnight(b.time)
+    );
     const isCurrent = schedule.effective_from <= today
       && (!schedule.effective_to || schedule.effective_to >= today);
     const dateRange = schedule.effective_to
       ? `${formatDate(schedule.effective_from)} – ${formatDate(schedule.effective_to)}`
       : `od ${formatDate(schedule.effective_from)}`;
-    const exchanges = schedule.exchanges.map((exchange, index) => `
+    const exchanges = orderedExchanges.map((exchange, index) => `
       <li class="rounded-lg bg-slate-900/80 px-3 py-2">
         <span class="font-medium text-slate-200">${index + 1}. ${escapeHtml(exchange.time)}</span>
         <span class="text-slate-300"> · ${escapeHtml(exchange.volume_ml)} ml · ${escapeHtml(exchange.solution)} · zaleganie ${escapeHtml(formatDwell(exchange.dwell_minutes))}</span>
@@ -203,7 +211,9 @@ function editSchedule(schedule) {
   effectiveToInput.value = schedule.effective_to ?? "";
   scheduleNoteInput.value = schedule.note ?? "";
   exchangeRows.replaceChildren();
-  schedule.exchanges.forEach(addExchangeRow);
+  [...schedule.exchanges]
+    .sort((a, b) => minutesSinceMidnight(a.time) - minutesSinceMidnight(b.time))
+    .forEach(addExchangeRow);
   saveScheduleButton.textContent = "Zapisz zmiany";
   cancelEditButton.classList.remove("hidden");
   scheduleStatus.textContent = `Edycja harmonogramu od ${formatDate(schedule.effective_from)}.`;
@@ -250,7 +260,9 @@ scheduleForm.addEventListener("submit", async event => {
 
   let exchanges;
   try {
-    exchanges = getExchangeValues();
+    exchanges = getExchangeValues().sort(
+      (a, b) => minutesSinceMidnight(a.time) - minutesSinceMidnight(b.time)
+    );
   } catch (error) {
     scheduleStatus.textContent = error.message;
     return;
