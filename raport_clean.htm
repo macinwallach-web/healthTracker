@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Raport CAPD — wlew z harmonogramu</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #ffffff;
+      --text: #1a202c;
+      --muted: #4a5568;
+      --border: #cbd5e1;
+      --header-bg: #1e293b;
+      --header-text: #ffffff;
+      --zebra: #f8fafc;
+      --pos: #15803d;
+      --neg: #b91c1c;
+      --accent: #0284c7;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: #f1f5f9;
+      color: var(--text);
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
+    /* Górne menu nawigacyjne (ukrywane przy druku) */
+    .top-nav {
+      max-width: 1280px;
+      margin: 0 auto 14px auto;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 10px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .top-nav-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #ffffff;
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .top-nav-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 9999px;
+      background: #34d399;
+    }
+
+    .top-nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      background: #020617;
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid #1e293b;
+    }
+
+    .top-nav-links a {
+      color: #cbd5e1;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 6px;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .top-nav-links a:hover {
+      background: #1e293b;
+      color: #ffffff;
+    }
+
+    .top-nav-links a.active {
+      background: #0284c7;
+      color: #ffffff;
+    }
+
+    /* Ekran logowania (w stylu index.htm) */
+    .login-card {
+      max-width: 400px;
+      margin: 60px auto;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #1e293b;
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
+    }
+
+    .login-card h2 {
+      margin: 0 0 4px 0;
+      font-size: 19px;
+      color: #ffffff;
+    }
+
+    .login-card p {
+      margin: 0 0 18px 0;
+      font-size: 13px;
+      color: #94a3b8;
+    }
+
+    .form-group {
+      margin-bottom: 14px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      color: #94a3b8;
+      margin-bottom: 5px;
+    }
+
+    .form-group input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #020617;
+      color: #f8fafc;
+      font-size: 14px;
+    }
+
+    .form-group input:focus {
+      outline: none;
+      border-color: #38bdf8;
+    }
+
+    .login-error {
+      color: #fb7185;
+      font-size: 12px;
+      margin-bottom: 12px;
+      display: none;
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 10px;
+      border: none;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-primary:hover {
+      background: #0369a1;
+    }
+
+    /* Kontener raportu */
+    .report-container {
+      display: none;
+      max-width: 1280px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 16px 20px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+    }
+
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .toolbar-status {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .toolbar-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn-tool {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--text);
+      padding: 7px 13px;
+      border-radius: 5px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .btn-tool:hover { background: #f1f5f9; }
+
+    .btn-print {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+
+    .btn-print:hover { background: #334155; }
+
+    .report-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid #0f172a;
+    }
+
+    .report-header h1 { margin: 0 0 3px 0; font-size: 18px; color: #0f172a; }
+    .report-meta { font-size: 12px; color: var(--muted); }
+    .report-patient { text-align: right; font-size: 12px; }
+
+    .table-wrap { width: 100%; overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    th, td {
+      border: 1px solid var(--border);
+      padding: 6px 6px;
+      vertical-align: middle;
+      word-wrap: break-word;
+    }
+
+    th {
+      background: var(--header-bg);
+      color: var(--header-text);
+      font-weight: 600;
+      font-size: 11.5px;
+      text-align: center;
+    }
+
+    th small {
+      display: block;
+      font-weight: 400;
+      font-size: 10px;
+      color: #cbd5e1;
+      margin-top: 2px;
+    }
+
+    tbody tr:nth-child(even) { background: var(--zebra); }
+
+    col.col-date    { width: 6%; }
+    col.col-weight  { width: 14%; }
+    col.col-delta   { width: 6%; }
+    col.col-ex      { width: 10%; }
+    col.col-fluid   { width: 9%; }
+    col.col-drinks  { width: 7%; }
+    col.col-urine   { width: 7%; }
+    col.col-summary { width: 10%; }
+
+    .cell-date { font-weight: 700; text-align: center; white-space: nowrap; }
+    .cell-weight { font-size: 10px; line-height: 1.3; font-weight: 500; }
+    .patient-data-line { display: block; white-space: nowrap; }
+    .cell-delta, .cell-drinks, .cell-urine { text-align: center; white-space: nowrap; }
+    .cell-delta { font-weight: 600; }
+    .cell-ex { text-align: center; font-size: 11.5px; }
+    .ex-vol { color: var(--muted); font-size: 11px; }
+    .ex-uf { font-weight: 700; font-size: 12px; }
+    .ex-time { font-size: 10px; color: #64748b; }
+    .uf-pos { color: var(--pos); }
+    .uf-neg { color: var(--neg); }
+    .cell-fluid { font-size: 11px; text-align: center; }
+    .fluid-edited-marker { color: #d97706; font-weight: 700; margin-left: 3px; }
+    .cell-summary { font-size: 11.5px; line-height: 1.35; }
+    .sum-line { display: flex; justify-content: space-between; gap: 4px; }
+
+    /* Optymalizacja wydruku A4 Landscape */
+    @page { size: A4 landscape; margin: 8mm; }
+
+    @media print {
+      body {
+        background: #ffffff;
+        padding: 0;
+        margin: 0;
+        font-size: 10pt;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .top-nav, .login-card, .toolbar, .no-print { display: none !important; }
+      .report-container {
+        display: block !important;
+        max-width: 100%;
+        width: 100%;
+        border: none;
+        box-shadow: none;
+        padding: 0;
+        margin: 0;
+      }
+      .report-header { margin-bottom: 8px; padding-bottom: 5px; }
+      .report-header h1 { font-size: 14pt; }
+      .table-wrap { overflow: visible; }
+      table { width: 100%; page-break-inside: auto; }
+      thead { display: table-header-group; }
+      tr { break-inside: avoid; page-break-inside: avoid; }
+      th { background: #1e293b !important; color: #ffffff !important; font-size: 8.5pt; padding: 4px; }
+      th small { font-size: 7.5pt; }
+      td { padding: 4px; font-size: 8.5pt; }
+      .ex-vol { font-size: 8pt; }
+      .ex-uf { font-size: 8.5pt; }
+      .ex-time { font-size: 7.5pt; }
+      .cell-fluid { font-size: 8pt; }
+      .cell-weight { font-size: 7.5pt; }
+      .cell-summary { font-size: 8pt; }
+    }
+  </style>
+  <script type="module" src="./i18n.js"></script>
+  <script type="module" src="./menu.js"></script>
+</head>
+<body>
+
+  <!-- Górne menu nawigacyjne -->
+  <nav class="top-nav no-print" aria-label="Nawigacja stron">
+    <div class="top-nav-brand">
+      <span class="top-nav-dot"></span>
+      <span>PD Monitor</span>
+    </div>
+    <div class="top-nav-links"></div>
+  </nav>
+
+  <!-- Ekran logowania (identyczny przepływ jak w index.htm) -->
+  <section id="login-section" class="login-card" style="display: none">
+    <h2>Raport CAPD — wlew z harmonogramu</h2>
+    <p>Zaloguj się kontem Firebase, aby wyświetlić raport dobowy.</p>
+
+    <form id="login-form">
+      <div class="form-group">
+        <label for="email-input">Email</label>
+        <input type="email" id="email-input" required placeholder="patient@example.com" />
+      </div>
+      <div class="form-group">
+        <label for="password-input">Hasło</label>
+        <input type="password" id="password-input" required placeholder="••••••••" />
+      </div>
+      <div id="login-error" class="login-error"></div>
+      <button type="submit" class="btn-primary">Połącz z Firestore</button>
+    </form>
+  </section>
+
+  <!-- Widok raportu (po zalogowaniu) -->
+  <section id="report-section" class="report-container">
+    <div class="toolbar no-print">
+      <div class="toolbar-status" id="status-text">Ładowanie danych...</div>
+      <div class="toolbar-actions">
+        <button type="button" class="btn-tool btn-print" onclick="window.print()">Drukuj raport (A4)</button>
+        <button type="button" id="logout-btn" class="btn-tool">Wyloguj</button>
+      </div>
+    </div>
+
+    <div class="report-header">
+      <div>
+        <h1>Dobowy Raport Dializy Otrzewnowej (CAPD) — wlew z harmonogramu</h1>
+        <div class="report-meta" id="report-date-range">Kolekcja: weights</div>
+        <div class="report-meta">Wlew pochodzi z aktywnego harmonogramu. Gdy brak dopasowania, używana jest wartość z rekordu (*).</div>
+      </div>
+      <div class="report-patient">
+        <div><strong>Waga pacjenta:</strong> <span id="header-patient-weight">85.0 kg</span></div>
+        <div><strong>Płyny dializacyjne:</strong> <span id="header-fluid-label">—</span></div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <colgroup>
+          <col class="col-date" />
+          <col class="col-weight" />
+          <col class="col-delta" />
+          <col class="col-ex" />
+          <col class="col-ex" />
+          <col class="col-ex" />
+          <col class="col-ex" />
+          <col class="col-fluid" />
+          <col class="col-drinks" />
+          <col class="col-urine" />
+          <col class="col-summary" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Dzień</th>
+            <th>Pacjent<small>Waga / łydka / rano (06:00–08:30) / min. (08:30–10:00)</small></th>
+            <th>Waga delta<small>vs poprzedni dzień</small></th>
+            <th>Wymiana 1<small>Wlew z harmonogramu / Drenaż / UF</small></th>
+            <th>Wymiana 2<small>Wlew z harmonogramu / Drenaż / UF</small></th>
+            <th>Wymiana 3<small>Wlew z harmonogramu / Drenaż / UF</small></th>
+            <th>Wymiana 4<small>Wlew z harmonogramu / Drenaż / UF</small></th>
+            <th>Użyte płyny<small>✎ różni się od harmonogramu</small></th>
+            <th>Płyny wypite<small>ml / dobę</small></th>
+            <th>Suma moczu<small>ml / dobę</small></th>
+            <th>Suma parametrów wymiany<small>Wlew / Drenaż / UF / Śr. przepływ</small></th>
+          </tr>
+        </thead>
+        <tbody id="report-tbody">
+          <tr>
+            <td colspan="11" style="text-align:center; padding:16px;">Oczekiwanie na dane z Firestore...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, query, orderBy, limit, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { getAccessMessage, setAccessMessage } from "./auth-access.js";
+    import { findScheduledExchange } from "./pd-schedule-utils.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
+      authDomain: "healthtracker-b7c01.firebaseapp.com",
+      projectId: "healthtracker-b7c01",
+      storageBucket: "healthtracker-b7c01.firebasestorage.app",
+      messagingSenderId: "907017911490",
+      appId: "1:907017911490:web:0692513b3ac12491368f5b"
+    };
+
+    const COLLECTION_NAME = "weights";
+    const PRESSURE_COLLECTION = "blood_pressure";
+    const DEFAULT_PATIENT_WEIGHT = "—";
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    const loginSection = document.getElementById("login-section");
+    const reportSection = document.getElementById("report-section");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const tbody = document.getElementById("report-tbody");
+    const statusText = document.getElementById("status-text");
+
+    let unsubscribeSnapshot = null;
+    let unsubscribePressureSnapshot = null;
+    let unsubscribeSchedulesSnapshot = null;
+    let latestWeightSnapshot = null;
+    let latestSchedulesSnapshot = null;
+    let bloodPressureByDay = new Map();
+    let pressureReadError = null;
+    let scheduleReadError = null;
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      loginError.style.display = "none";
+      const email = document.getElementById("email-input").value.trim();
+      const password = document.getElementById("password-input").value;
+      try {
+        await signInWithEmailAndPassword(auth, email, password);
+      } catch (err) {
+        loginError.textContent = "Błąd logowania: " + err.message;
+        loginError.style.display = "block";
+      }
+    });
+
+    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+
+    onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        const accessMessage = await getAccessMessage(user, db);
+        if (auth.currentUser?.uid !== user.uid) return;
+        if (accessMessage) {
+          setAccessMessage(accessMessage);
+          await signOut(auth);
+          return;
+        }
+        setAccessMessage("");
+        loginSection.style.display = "none";
+        reportSection.style.display = "block";
+        startListeningToFirestore();
+      } else {
+        loginSection.style.display = "block";
+        reportSection.style.display = "none";
+        if (unsubscribeSnapshot) unsubscribeSnapshot();
+        if (unsubscribePressureSnapshot) unsubscribePressureSnapshot();
+        if (unsubscribeSchedulesSnapshot) unsubscribeSchedulesSnapshot();
+        latestWeightSnapshot = null;
+        latestSchedulesSnapshot = null;
+        scheduleReadError = null;
+      }
+    });
+
+    function formatSignedMl(val) {
+      const n = Math.round(val);
+      return (n >= 0 ? "+" : "") + n + " ml";
+    }
+
+    function getPreviousDateKey(dateKey) {
+      const date = new Date(`${dateKey}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() - 1);
+      return date.toISOString().slice(0, 10);
+    }
+
+    function renderExchangeCell(ex) {
+      if (!ex) return `<td class="cell-ex">—</td>`;
+      const tag = ex.isLavage ? " (płuk.)" : "";
+      const fillSourceMarker = ex.inMlFromSchedule ? "" : (ex.inMlFromRecord ? "*" : "");
+      const inMlText = Number.isFinite(ex.inMl) ? `${ex.inMl}${fillSourceMarker}` : "—";
+      const ufText = Number.isFinite(ex.ufMl) ? formatSignedMl(ex.ufMl) : "—";
+      const ufClass = Number.isFinite(ex.ufMl) ? (ex.ufMl >= 0 ? "uf-pos" : "uf-neg") : "";
+      return `
+        <td class="cell-ex">
+          <div class="ex-vol">${inMlText} / ${ex.outMl} ml</div>
+          <div class="ex-uf ${ufClass}">${ufText}</div>
+          <div class="ex-time">${ex.time}${tag}</div>
+        </td>
+      `;
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[character]);
+    }
+
+    function groupBloodPressureByDay(snapshot) {
+      const readingsByDay = new Map();
+      snapshot.docs.forEach(document => {
+        const data = document.data();
+        const recordedAt = data.recorded_at?.toDate ? data.recorded_at.toDate() : null;
+        const systolic = Number(data.systolic_mmhg);
+        const diastolic = Number(data.diastolic_mmhg);
+        if (!recordedAt || !Number.isFinite(systolic) || !Number.isFinite(diastolic)
+          || systolic <= 0 || diastolic <= 0) return;
+
+        const minutes = recordedAt.getHours() * 60 + recordedAt.getMinutes();
+        const period = minutes >= 6 * 60 && minutes < 8 * 60 + 30
+          ? "morning"
+          : minutes >= 8 * 60 + 30 && minutes < 10 * 60 ? "minimum" : null;
+        if (!period) return;
+
+        const dateKey = recordedAt.toLocaleDateString("sv-SE");
+        if (!readingsByDay.has(dateKey)) {
+          readingsByDay.set(dateKey, { morning: null, minimum: null });
+        }
+        const dayReadings = readingsByDay.get(dateKey);
+        if (!dayReadings[period] || recordedAt < dayReadings[period].recordedAt) {
+          dayReadings[period] = { systolic, diastolic, recordedAt };
+        }
+      });
+      return readingsByDay;
+    }
+
+    function formatPressureReading(reading) {
+      if (!reading) return "—";
+      const time = reading.recordedAt.toLocaleTimeString(window.healthTrackerI18n.locale, {
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+      return `${Math.round(reading.systolic)}/${Math.round(reading.diastolic)} (${time})`;
+    }
+
+    function startListeningToFirestore() {
+      const q = query(
+        collection(db, COLLECTION_NAME),
+        orderBy("recorded_at", "desc"),
+        limit(300)
+      );
+      const pressureQuery = query(
+        collection(db, PRESSURE_COLLECTION),
+        orderBy("recorded_at", "desc"),
+        limit(1000)
+      );
+
+      latestWeightSnapshot = null;
+      latestSchedulesSnapshot = null;
+      bloodPressureByDay = new Map();
+      pressureReadError = null;
+      scheduleReadError = null;
+      unsubscribeSnapshot = onSnapshot(q, snapshot => {
+        latestWeightSnapshot = snapshot;
+        if (latestSchedulesSnapshot || scheduleReadError) renderReport(snapshot);
+      }, error => {
+        statusText.textContent = "Błąd Firestore: " + error.message;
+        tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:16px; color:#b91c1c;">Błąd odczytu: ${error.message}</td></tr>`;
+      });
+      unsubscribeSchedulesSnapshot = onSnapshot(collection(db, "pd_schedules"), snapshot => {
+        latestSchedulesSnapshot = snapshot;
+        scheduleReadError = null;
+        if (latestWeightSnapshot) renderReport(latestWeightSnapshot);
+      }, error => {
+        latestSchedulesSnapshot = null;
+        scheduleReadError = error.message;
+        if (latestWeightSnapshot) renderReport(latestWeightSnapshot);
+        else statusText.textContent = "Błąd odczytu harmonogramu: " + error.message;
+      });
+      unsubscribePressureSnapshot = onSnapshot(pressureQuery, snapshot => {
+        bloodPressureByDay = groupBloodPressureByDay(snapshot);
+        pressureReadError = null;
+        if (latestWeightSnapshot && (latestSchedulesSnapshot || scheduleReadError)) {
+          renderReport(latestWeightSnapshot);
+        }
+      }, error => {
+        pressureReadError = error.message;
+        if (latestWeightSnapshot && (latestSchedulesSnapshot || scheduleReadError)) {
+          renderReport(latestWeightSnapshot);
+        }
+        else statusText.textContent = "Błąd odczytu ciśnienia: " + error.message;
+      });
+    }
+
+    function renderReport(snapshot) {
+        const schedules = latestSchedulesSnapshot?.docs.map(document => document.data()) ?? [];
+        const docsChronological = snapshot.docs.map(doc => doc.data()).reverse();
+        const dayMap = new Map();
+        const patientWeightByDay = new Map();
+        let latestPatientWeight = null;
+        let usedCount = 0;
+        let fluidEntryCount = 0;
+        const getDay = dateKey => {
+          if (!dayMap.has(dateKey)) {
+            dayMap.set(dateKey, {
+              date: dateKey,
+              patientWeight: null,
+              calfCircumference: null,
+              morningPressure: null,
+              minimumPressure: null,
+              exchanges: [],
+              urineMl: 0,
+              drankMl: 0
+            });
+          }
+          return dayMap.get(dateKey);
+        };
+
+        docsChronological.forEach(d => {
+          const ts = d.recorded_at && d.recorded_at.toDate ? d.recorded_at.toDate() : null;
+          if (!ts) return;
+
+          const dateKey = ts.toLocaleDateString("sv-SE");
+          const timeStr = ts.toLocaleTimeString(window.healthTrackerI18n.locale, { hour: "2-digit", minute: "2-digit" });
+
+          // Waga pacjenta nie jest liczona do UF ani wymian — zapamiętujemy ją wyłącznie do wyświetlenia
+          if (d.event_type === "patient_weight") {
+            const weightG = Number(d.weight_g ?? Math.round(Number(d.weight_kg ?? d.weight ?? 0) * 1000));
+            const wKg = weightG / 1000;
+            if (wKg > 0) {
+              patientWeightByDay.set(dateKey, wKg);
+              getDay(dateKey).patientWeight = wKg;
+              latestPatientWeight = `${wKg.toFixed(1)} kg`;
+            }
+            return;
+          }
+
+          if (d.event_type === "calf_circumference") {
+            const circumferenceCm = Number(d.circumference_cm);
+            if (Number.isFinite(circumferenceCm) && circumferenceCm > 0) {
+              getDay(dateKey).calfCircumference = circumferenceCm;
+            }
+            return;
+          }
+
+          if (d.event_type === "fluid_balance") {
+            const intakeMl = Number(d.intake_ml);
+            if (Number.isFinite(intakeMl) && intakeMl > 0) {
+              getDay(dateKey).drankMl += intakeMl;
+              fluidEntryCount++;
+            }
+            return;
+          }
+
+          if (d.event_type !== "drain" && d.event_type !== "lavage_summary" && d.event_type !== "urine") return;
+          usedCount++;
+          const day = getDay(dateKey);
+
+          // Mocz doliczany jest do dobowego UF (bez wpływu na liczbę wymian i przepływ cewnika)
+          if (d.event_type === "urine") {
+            const urineMl = Number(d.weight_g ?? Math.round(Number(d.weight_kg ?? d.weight ?? 0) * 1000));
+            if (urineMl > 0) {
+              day.urineMl += urineMl;
+            }
+            return;
+          }
+
+          const isLavage = (d.event_type === "lavage_summary");
+          const recordedSolution = typeof d.solution === "string" ? d.solution.trim() : "";
+          const scheduledExchange = findScheduledExchange(schedules, ts);
+          const scheduledSolution = typeof scheduledExchange?.solution === "string"
+            ? scheduledExchange.solution.trim()
+            : "";
+          const scheduledVolumeMl = Number(scheduledExchange?.volume_ml);
+          const inMlFromSchedule = !isLavage
+            && Number.isInteger(scheduledVolumeMl)
+            && scheduledVolumeMl >= 1
+            && scheduledVolumeMl <= 5000;
+          const solution = recordedSolution || scheduledSolution;
+          const outMl = isLavage
+            ? Number(d.cumulative_weight_g ?? Math.round(Number(d.cumulative_weight_kg ?? 0) * 1000))
+            : Number(d.weight_g ?? Math.round(Number(d.weight_kg ?? 0) * 1000));
+
+          const recordedInValue = isLavage
+            ? d.target_bag_g ?? (d.target_bag_kg == null ? null : Math.round(Number(d.target_bag_kg) * 1000))
+            : d.prev_fresh_g ?? (d.prev_fresh_kg == null ? null : Math.round(Number(d.prev_fresh_kg) * 1000));
+          const recordedInMl = recordedInValue == null || !Number.isFinite(Number(recordedInValue))
+            ? null
+            : Number(recordedInValue);
+          const inMl = inMlFromSchedule ? scheduledVolumeMl : recordedInMl;
+
+          const ufMl = isLavage
+            ? Number(d.net_uf_g ?? d.net_uf_ml ?? (Number.isFinite(inMl) ? outMl - inMl : NaN))
+            : Number.isFinite(inMl) ? outMl - inMl : NaN;
+
+          day.exchanges.push({
+            time: timeStr,
+            inMl: inMl,
+            outMl: outMl,
+            ufMl: ufMl,
+            flow: Number(d.flow_rate_g_min ?? 0),
+            isLavage: isLavage,
+            inMlFromSchedule,
+            inMlFromRecord: !inMlFromSchedule && Number.isFinite(recordedInMl),
+            solution,
+            solutionEdited: Boolean(
+              recordedSolution
+              && scheduledSolution
+              && recordedSolution.toLowerCase() !== scheduledSolution.toLowerCase()
+            )
+          });
+        });
+
+        bloodPressureByDay.forEach((readings, dateKey) => {
+          const day = getDay(dateKey);
+          day.morningPressure = readings.morning;
+          day.minimumPressure = readings.minimum;
+        });
+        document.getElementById("header-patient-weight").textContent = latestPatientWeight || DEFAULT_PATIENT_WEIGHT;
+
+        const sortedDays = Array.from(dayMap.values()).sort((a, b) => b.date.localeCompare(a.date));
+        const usedSolutions = [...new Set(
+          sortedDays.flatMap(day => day.exchanges.map(exchange => exchange.solution).filter(Boolean))
+        )];
+        document.getElementById("header-fluid-label").textContent = usedSolutions.length
+          ? usedSolutions.join(", ")
+          : "—";
+        statusText.textContent = `Uwzględniono ${usedCount} pomiarów PD/moczu i ${fluidEntryCount} wpisów płynów z ${snapshot.size} pobranych (${sortedDays.length} dni w raporcie)`;
+        if (pressureReadError) {
+          statusText.textContent += ` Błąd odczytu ciśnienia: ${pressureReadError}`;
+        }
+        if (scheduleReadError) {
+          statusText.textContent += ` Błąd odczytu harmonogramu: ${scheduleReadError}`;
+        }
+
+        if (sortedDays.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:16px;">Brak zakończonych drenaży, pomiarów moczu ani wpisów płynów w kolekcji "${COLLECTION_NAME}".</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = sortedDays.map(day => {
+          const list = day.exchanges;
+          let totalIn = 0, totalOut = 0, totalDrainUf = 0, flowSum = 0, flowCount = 0;
+          let hasMissingIn = false, hasMissingUf = false;
+
+          list.forEach(ex => {
+            if (Number.isFinite(ex.inMl)) totalIn += ex.inMl;
+            else hasMissingIn = true;
+            totalOut += ex.outMl;
+            if (Number.isFinite(ex.ufMl)) totalDrainUf += ex.ufMl;
+            else hasMissingUf = true;
+            if (ex.flow > 0) { flowSum += ex.flow; flowCount++; }
+          });
+
+          const totalUf = totalDrainUf + day.urineMl;
+          const avgFlow = flowCount > 0 ? Math.round(flowSum / flowCount) : 0;
+          const ufClass = totalUf >= 0 ? "uf-pos" : "uf-neg";
+          const fluidsText = list.length > 0
+            ? list.map((exchange, index) => {
+              const label = exchange.solution ? escapeHtml(exchange.solution) : "Brak danych";
+              const editedMarker = exchange.solutionEdited
+                ? '<span class="fluid-edited-marker" title="Płyn różni się od harmonogramu" aria-label="Ręczna zmiana płynu">✎</span>'
+                : "";
+              return `${index + 1}. ${label}${editedMarker}`;
+            }).join("<br>")
+            : "—";
+          const currentWeight = patientWeightByDay.get(day.date);
+          const previousWeight = patientWeightByDay.get(getPreviousDateKey(day.date));
+          const weightDelta = currentWeight !== undefined && previousWeight !== undefined
+            ? `${currentWeight - previousWeight >= 0 ? "+" : ""}${(currentWeight - previousWeight).toFixed(1)} kg`
+            : "—";
+          const patientWeight = day.patientWeight === null ? "—" : `${day.patientWeight.toFixed(1)} kg`;
+          const calfCircumference = day.calfCircumference === null ? "—" : `${day.calfCircumference.toFixed(1)} cm`;
+
+          return `
+            <tr>
+              <td class="cell-date">${day.date}</td>
+              <td class="cell-weight">
+                <span class="patient-data-line">Waga: ${patientWeight}</span>
+                <span class="patient-data-line">Łydka: ${calfCircumference}</span>
+                <span class="patient-data-line">Rano: ${formatPressureReading(day.morningPressure)}</span>
+                <span class="patient-data-line">Min.: ${formatPressureReading(day.minimumPressure)}</span>
+              </td>
+              <td class="cell-delta">${weightDelta}</td>
+              ${renderExchangeCell(list[0])}
+              ${renderExchangeCell(list[1])}
+              ${renderExchangeCell(list[2])}
+              ${renderExchangeCell(list[3])}
+              <td class="cell-fluid">${fluidsText}</td>
+              <td class="cell-drinks">${day.drankMl > 0 ? `${new Intl.NumberFormat("pl-PL").format(day.drankMl)} ml` : "—"}</td>
+              <td class="cell-urine">${day.urineMl} ml</td>
+              <td class="cell-summary">
+                <div class="sum-line"><span>Wlew:</span><strong>${hasMissingIn ? "—" : `${totalIn} ml`}</strong></div>
+                <div class="sum-line"><span>Drenaż:</span><strong>${totalOut} ml</strong></div>
+                <div class="sum-line"><span>UF dobowe:</span><strong class="${ufClass}">${hasMissingUf ? "—" : formatSignedMl(totalUf)}</strong></div>
+                <div class="sum-line"><span>Śr. przepływ:</span><span>${avgFlow} ml/min</span></div>
+              </td>
+            </tr>
+          `;
+        }).join("");
+    }
+  </script>
+</body>
+</html>

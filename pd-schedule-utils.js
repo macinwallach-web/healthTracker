@@ -3,7 +3,7 @@ function localDateValue(date) {
   return localDate.toISOString().slice(0, 10);
 }
 
-export function findScheduledSolution(schedules, date) {
+export function findScheduledExchange(schedules, date) {
   const dateKey = localDateValue(date);
   const activeSchedule = schedules
     .filter(schedule =>
@@ -13,14 +13,11 @@ export function findScheduledSolution(schedules, date) {
       && Array.isArray(schedule.exchanges)
     )
     .sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0];
-  if (!activeSchedule) return "";
+  if (!activeSchedule) return null;
 
   const treatmentMinute = date.getHours() * 60 + date.getMinutes();
   const exchanges = activeSchedule.exchanges.filter(exchange =>
-    typeof exchange.time === "string"
-    && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(exchange.time)
-    && typeof exchange.solution === "string"
-    && exchange.solution.trim()
+    typeof exchange.time === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(exchange.time)
   );
   exchanges.sort((a, b) => {
     const minutesA = Number(a.time.slice(0, 2)) * 60 + Number(a.time.slice(3, 5));
@@ -29,5 +26,10 @@ export function findScheduledSolution(schedules, date) {
     const distanceB = Math.abs(minutesB - treatmentMinute);
     return Math.min(distanceA, 1440 - distanceA) - Math.min(distanceB, 1440 - distanceB);
   });
-  return exchanges[0]?.solution.trim() ?? "";
+  return exchanges[0] ?? null;
+}
+
+export function findScheduledSolution(schedules, date) {
+  const solution = findScheduledExchange(schedules, date)?.solution;
+  return typeof solution === "string" ? solution.trim() : "";
 }

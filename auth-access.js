@@ -18,6 +18,7 @@ export const ACCESS_PAGES = [
   { id: "health_events.htm", label: "Zdarzenia zdrowotne" },
   { id: "UF_calc.htm", label: "Bilans UF" },
   { id: "raport.htm", label: "Raport" },
+  { id: "raport_clean.htm", label: "Raport — wlew z harmonogramu" },
   { id: "urine.htm", label: "Dobowy mocz" },
   { id: "edit.htm", label: "Edycja" },
   { id: "korekta.htm", label: "Korekta zabiegu" },
@@ -66,6 +67,11 @@ function applyPermissions(data, isAdmin = false) {
     } else if (ACCESS_PAGES.some(page => page.id === pageId)) {
       link.classList.toggle("hidden", !visiblePages.includes(pageId));
     }
+  });
+  document.querySelectorAll("[data-menu-group]").forEach(group => {
+    const hasVisiblePage = [...group.querySelectorAll("a[href]")]
+      .some(link => !link.classList.contains("hidden"));
+    group.classList.toggle("hidden", !hasVisiblePage);
   });
 
   const currentPage = window.location.pathname.split("/").pop();

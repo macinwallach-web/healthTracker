@@ -97,7 +97,7 @@
 
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
           <p class="text-xs font-medium text-slate-400 uppercase">Śr. przepływ cewnika (30d)</p>
-          <p id="kpi-flow" class="text-2xl font-bold mt-1 text-sky-400">-- g/min</p>
+          <p id="kpi-flow" class="text-2xl font-bold mt-1 text-sky-400">-- ml/min</p>
           <p id="kpi-flow-sub" class="text-xs text-slate-500 mt-1">Wskaźnik drożności odpływu</p>
         </div>
 
@@ -669,7 +669,7 @@
       if (recentFlows.length > 0) {
         const avgFlow = recentFlows.reduce((a, r) => a + r.flow_rate_g_min, 0) / recentFlows.length;
         const flowEl = document.getElementById("kpi-flow");
-        flowEl.textContent = `${avgFlow.toFixed(0)} g/min`;
+        flowEl.textContent = `${avgFlow.toFixed(0)} ml/min`;
         flowEl.className = `text-2xl font-bold mt-1 ${avgFlow >= 100 ? "text-sky-400" : "text-amber-400"}`;
         document.getElementById("kpi-flow-sub").textContent = `Średnia z ${recentFlows.length} drenaży (30 dni)`;
       }
@@ -691,7 +691,7 @@
 
       periodicTbody.innerHTML = rows.map(s => {
         const flowBadge = s.avgFlow !== null
-          ? `<span class="${s.avgFlow >= 100 ? "text-sky-400" : "text-amber-400 font-semibold"}">${s.avgFlow.toFixed(0)} g/min</span>`
+          ? `<span class="${s.avgFlow >= 100 ? "text-sky-400" : "text-amber-400 font-semibold"}">${s.avgFlow.toFixed(0)} ml/min</span>`
           : "—";
 
         const urineInfo = s.urineCount > 0 ? ` <span class="text-sky-400 text-xs">/ ${s.urineCount} mocz</span>` : "";
@@ -747,7 +747,7 @@
         }
 
         const prevFreshStr = r.prev_fresh_kg !== null ? `${r.prev_fresh_kg.toFixed(3)} kg` : "—";
-        const flowStr = r.flow_rate_g_min !== null ? `${r.flow_rate_g_min.toFixed(0)} g/min` : "—";
+        const flowStr = r.flow_rate_g_min !== null ? `${r.flow_rate_g_min.toFixed(0)} ml/min` : "—";
         const effectiveUfMl = r.event_type === "urine" ? r.weight_g : r.uf_ml;
 
         return `
@@ -834,7 +834,7 @@
               yAxisID: "y"
             },
             {
-              label: "Przepływ cewnika (g/min)",
+              label: "Przepływ cewnika (ml/min)",
               data: flowData,
               type: "line",
               borderColor: "#38bdf8",
@@ -863,7 +863,7 @@
             y1: {
               type: "linear",
               position: "right",
-              title: { display: true, text: "Przepływ (g/min)", color: "#38bdf8" },
+              title: { display: true, text: "Przepływ (ml/min)", color: "#38bdf8" },
               ticks: { color: "#94a3b8" },
               grid: { drawOnChartArea: false }
             }
@@ -874,7 +874,7 @@
 
     // Eksport CSV
     document.getElementById("export-csv-btn").addEventListener("click", () => {
-      const headers = ["Timestamp_UTC", "Event_Type", "Solution", "Weight_kg", "Prev_Fresh_kg", "Net_UF_ml", "Drain_Duration_sec", "Flow_Rate_g_min", "Simulated"];
+      const headers = ["Timestamp_UTC", "Event_Type", "Solution", "Weight_kg", "Prev_Fresh_kg", "Net_UF_ml", "Drain_Duration_sec", "Flow_Rate_ml_min", "Simulated"];
       const rows = allRecords.map(r => [
         r.recorded_at ? r.recorded_at.toISOString() : "",
         r.event_type,
