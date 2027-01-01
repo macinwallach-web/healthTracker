@@ -45,6 +45,7 @@ const unsigned long MODE_SELECT_TIMEOUT_MS = 8000; // Czas na wybór trybu, jeś
 const float PD_MIN_BAG_WEIGHT_KG        = 0.500f; // Minimalna masa worka ze świeżym płynem (500 g)
 const float PD_ZERO_THRESHOLD_KG        = 0.200f; // Tolerancja zera (200 g)
 const float PD_DRAIN_START_KG           = 0.050f; // Próg wykrycia początku drenażu (50 g)
+const float PD_DRAIN_MIN_COMPLETION_KG   = 1.000f; // Minimalny drenaz przed uznaniem konca (1 kg)
 const float PD_FLOW_RATE_START_KG        = 0.500f;
 const float PD_FLOW_RATE_END_KG          = 1.000f;
 const float PD_STABILITY_WINDOW_KG      = 0.020f; // Okno stabilizacji pomiaru (±20 g)
@@ -103,6 +104,7 @@ bool g_isStabilizing = false;
 
 // Zmienne drenażu i płukania w trybie PD
 bool g_drainStarted = false;
+bool g_drainMinWeightReached = false;
 unsigned long g_drainStartMs = 0;
 unsigned long g_drainDurationSec = 0;
 float g_drainBaseWeightKg = 0.0f;
@@ -1467,7 +1469,7 @@ void loopPdCycle() {
       } else {
         resetStabilityTracker();
       }
-      drawPdStatusScreen(weightKg, "4. ROZTWOR", DARKGREEN, "Wazenie worka", extra);
+      drawPdStatusScreen(weightKg, "4. PRZYGOTOWANIE", DARKGREEN, "Wazenie worka", extra);
       break;
     }
 
@@ -1501,6 +1503,7 @@ void loopPdCycle() {
       if (!g_drainStarted) {
         if (drainedMassKg >= PD_DRAIN_START_KG) {
           g_drainStarted = true;
+          g_drainMinWeightReached = false;
           g_drainStartMs = millis();
           g_drainFinalMassKg = drainedMassKg;
           g_flowRateStartMs = 0;
@@ -1513,6 +1516,9 @@ void loopPdCycle() {
         }
       } else {
         unsigned long nowMs = millis();
+        if (drainedMassKg >= PD_DRAIN_MIN_COMPLETION_KG) {
+          g_drainMinWeightReached = true;
+        }
         if (!g_flowRateStartReached && drainedMassKg >= PD_FLOW_RATE_START_KG) {
           g_flowRateStartMs = nowMs;
           g_flowRateStartReached = true;
@@ -1532,7 +1538,7 @@ void loopPdCycle() {
         }
 
         bool nearZero = fabsf(drainedMassKg) <= PD_ZERO_THRESHOLD_KG
-                        && g_drainFinalMassKg > PD_ZERO_THRESHOLD_KG;
+                        && g_drainMinWeightReached;
         if (nearZero) {
           if (!g_isStabilizing) {
             g_stableSinceMs = nowMs;
@@ -1596,7 +1602,7 @@ void loopPdCycle() {
                                        : (g_drainStarted ? "Pomiar wyplywu" : "Otworz zacisk");
       const char* drainHint = (g_drainStarted && !g_isStabilizing)
                                 ? "Po wyplywie podnies worek"
-                                : "";
+                                : (!g_drainStarted ? "Umiesc worek drenazowy na wadze" : "");
       drawPdStatusScreen(drainedMassKg, "5. WYPLYW", MAROON, drainInstruction, extra, drainHint);
       break;
     }
