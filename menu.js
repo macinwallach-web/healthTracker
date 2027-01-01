@@ -22,48 +22,40 @@ const visitPageIds = [
   "pd_schedule.htm",
   "UF_calc.htm"
 ];
-const pressurePageIdSet = new Set(pressurePageIds);
-const visitPageIdSet = new Set(visitPageIds);
-const menuItems = [];
-let pressureGroupAdded = false;
-let visitGroupAdded = false;
+function getPage(id) {
+  const page = pagesById.get(id);
+  if (!page) throw new Error(`Missing navigation page: ${id}`);
+  return page;
+}
 
-ACCESS_PAGES.forEach(page => {
-  if (visitPageIdSet.has(page.id)) {
-    if (!visitGroupAdded) {
-      menuItems.push({
-        label: "Wizyta",
-        pages: visitPageIds.map(id => pagesById.get(id)).filter(Boolean)
-      });
-      visitGroupAdded = true;
-    }
-    return;
+const menuItems = [
+  getPage("index.htm"),
+  getPage("stats.htm"),
+  {
+    label: "Wizyta",
+    pages: visitPageIds.map(getPage)
+  },
+  {
+    label: "Ciśnienie",
+    pages: pressurePageIds.map(getPage)
+  },
+  getPage("fluids.htm"),
+  { ...getPage("urine.htm"), label: "Mocz" },
+  { ...getPage("weight.htm"), label: "Waga" },
+  { ...getPage("calf.htm"), label: "Obwód" },
+  getPage("korekta.htm"),
+  { ...getPage("health_events.htm"), label: "Zdarzenie zdrowotne" },
+  {
+    label: "Administracja",
+    pages: [
+      { id: "admin.htm", label: "Administracja" },
+      { id: "signup.htm", label: "Rejestracja" },
+      getPage("edit.htm"),
+      { ...getPage("import.htm"), label: "Importuj" },
+      getPage("simulate.htm")
+    ]
   }
-  if (pressurePageIdSet.has(page.id)) {
-    if (!pressureGroupAdded) {
-      menuItems.push({
-        label: "Ciśnienie",
-        pages: pressurePageIds.map(id => pagesById.get(id)).filter(Boolean)
-      });
-      pressureGroupAdded = true;
-    }
-    return;
-  }
-  if (page.id === "edit.htm") {
-    menuItems.push({
-      label: "Administracja",
-      pages: [
-        { id: "admin.htm", label: "Administracja" },
-        { id: "signup.htm", label: "Rejestracja" },
-        page,
-        { ...pagesById.get("import.htm"), label: "Importuj" }
-      ]
-    });
-    return;
-  }
-  if (page.id === "import.htm") return;
-  menuItems.push(page);
-});
+];
 
 function createLink(page, isSubmenu = false) {
   const link = document.createElement("a");
