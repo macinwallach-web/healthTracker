@@ -20,6 +20,7 @@ export const ACCESS_PAGES = [
   { id: "raport.htm", label: "Raport" },
   { id: "urine.htm", label: "Dobowy mocz" },
   { id: "edit.htm", label: "Edycja" },
+  { id: "korekta.htm", label: "Korekta zabiegu" },
   { id: "import.htm", label: "Import" },
   { id: "fluids.htm", label: "Płyny" }
 ];

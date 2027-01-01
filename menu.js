@@ -11,18 +11,11 @@ const pages = [
   { id: "signup.htm", label: "Rejestracja" },
   { id: "admin.htm", label: "Administracja" }
 ];
-const linksByPage = new Map(
-  [...linkContainer.querySelectorAll("a[href]")].map(link => {
-    const pageId = new URL(link.getAttribute("href"), window.location.href).pathname.split("/").pop();
-    return [pageId, link];
-  })
-);
+linkContainer.replaceChildren();
 const currentPage = window.location.pathname.split("/").pop();
 const usesCustomNavigation = linkContainer.classList.contains("top-nav-links");
 
-pages.forEach((page, index) => {
-  if (linksByPage.has(page.id)) return;
-
+pages.forEach(page => {
   const link = document.createElement("a");
   link.href = page.id;
   link.textContent = page.label;
@@ -35,12 +28,7 @@ pages.forEach((page, index) => {
     link.setAttribute("aria-current", "page");
     if (usesCustomNavigation) link.classList.add("active");
   }
-
-  const nextLink = pages.slice(index + 1)
-    .map(nextPage => linksByPage.get(nextPage.id))
-    .find(Boolean);
-  linkContainer.insertBefore(link, nextLink ?? null);
-  linksByPage.set(page.id, link);
+  linkContainer.append(link);
 });
 
 const toggleTarget = linkContainer;
