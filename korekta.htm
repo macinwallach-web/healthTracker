@@ -75,6 +75,21 @@
               <input id="fresh-weight" type="number" min="0" step="1" required class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100" />
             </label>
           </div>
+          <label class="block text-xs text-slate-400">
+            <span class="block mb-1 font-medium">Płyn dializacyjny — rodzaj i stężenie</span>
+            <input id="solution-input" type="text" list="pd-solution-options" maxlength="120" required
+              placeholder="Wybierz z listy lub wpisz jak na zleceniu"
+              class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-slate-100" />
+            <datalist id="pd-solution-options">
+              <option value="stay.safe balance 1,5% glukozy"></option>
+              <option value="stay.safe balance 2,3% glukozy"></option>
+              <option value="stay.safe balance 4,25% glukozy"></option>
+              <option value="stay.safe bicaVera 1,5% glukozy"></option>
+              <option value="stay.safe bicaVera 2,3% glukozy"></option>
+              <option value="stay.safe bicaVera 4,25% glukozy"></option>
+            </datalist>
+            <span id="solution-source" class="block mt-1 text-slate-500"></span>
+          </label>
           <div class="border-t border-slate-800 pt-4">
             <h3 class="text-xs uppercase tracking-wide text-slate-500 font-semibold mb-2">Wartości wyliczone</h3>
             <p class="text-sm text-slate-300">UF netto: <output id="uf-value" class="font-mono font-semibold text-white">— g</output></p>
@@ -94,6 +109,7 @@
       getFirestore, collection, query, where, orderBy, getDocs, doc, updateDoc, Timestamp
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { getAccessMessage, setAccessMessage } from "./auth-access.js";
+    import { findScheduledSolution } from "./pd-schedule-utils.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
@@ -117,6 +133,8 @@
     const correctionForm = document.getElementById("correction-form");
     const drainWeightInput = document.getElementById("drain-weight");
     const freshWeightInput = document.getElementById("fresh-weight");
+    const solutionInput = document.getElementById("solution-input");
+    const solutionSource = document.getElementById("solution-source");
     const ufOutput = document.getElementById("uf-value");
     const statusText = document.getElementById("status-text");
     const saveButton = document.getElementById("save-btn");
@@ -153,6 +171,7 @@
     function setFormEditable(editable) {
       drainWeightInput.readOnly = !editable;
       freshWeightInput.readOnly = !editable;
+      solutionInput.readOnly = !editable;
       saveButton.classList.toggle("hidden", !editable);
     }
 
@@ -175,6 +194,15 @@
       }
       const drainGrams = readGrams(treatment.data, "weight_g", "weight_kg");
       const freshGrams = readGrams(treatment.data, "prev_fresh_g", "prev_fresh_kg");
+      const recordedSolution = typeof treatment.data.solution === "string"
+        ? treatment.data.solution.trim()
+        : "";
+      solutionInput.value = recordedSolution || treatment.scheduledSolution;
+      solutionSource.textContent = recordedSolution
+        ? "Płyn odczytany z rekordu."
+        : treatment.scheduledSolution
+          ? "Brak płynu w rekordzie — uzupełniono z najbliższej wymiany w aktywnym harmonogramie."
+          : "Brak płynu w rekordzie i harmonogramie. Wybierz płyn ręcznie.";
       drainWeightInput.value = drainGrams === null ? "" : String(drainGrams);
       freshWeightInput.value = freshGrams === null ? "" : String(freshGrams);
       document.getElementById("record-time").textContent =
@@ -182,7 +210,7 @@
       updateCalculatedUf();
       editorPanel.classList.remove("hidden");
       statusText.textContent = canWritePd
-        ? "Możesz poprawić masy; UF zostanie przeliczone przy zapisie."
+        ? "Możesz poprawić masy i płyn; UF zostanie przeliczone przy zapisie."
         : "Masz dostęp tylko do odczytu. Do korekty wymagane są uprawnienia do danych PD.";
     }
 
@@ -211,16 +239,26 @@
           where("recorded_at", "<", Timestamp.fromDate(nextDate)),
           orderBy("recorded_at", "desc")
         );
-        const snapshot = await getDocs(recordsQuery);
+        const [snapshot, scheduleSnapshot] = await Promise.all([
+          getDocs(recordsQuery),
+          getDocs(collection(db, "pd_schedules"))
+        ]);
         if (sequence !== loadSequence) return;
+        const schedules = scheduleSnapshot.docs.map(document => document.data());
 
         const drains = snapshot.docs
+          .filter(document => document.data().event_type === "drain")
           .map(document => {
             const data = document.data();
             const date = data.recorded_at?.toDate ? data.recorded_at.toDate() : null;
-            return { id: document.id, data, date };
+            return {
+              id: document.id,
+              data,
+              date,
+              scheduledSolution: date ? findScheduledSolution(schedules, date) : ""
+            };
           })
-          .filter(record => record.data.event_type === "drain" && record.date);
+          .filter(record => record.date);
 
         treatmentSelect.replaceChildren();
         treatmentSelect.add(new Option(
@@ -249,6 +287,9 @@
     treatmentSelect.addEventListener("change", () => showTreatment(treatmentSelect.value));
     drainWeightInput.addEventListener("input", updateCalculatedUf);
     freshWeightInput.addEventListener("input", updateCalculatedUf);
+    solutionInput.addEventListener("input", () => {
+      solutionSource.textContent = "Płyn wybrany do korekty; zmiana zostanie zapisana po kliknięciu Zapisz.";
+    });
     document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
 
     loginForm.addEventListener("submit", async event => {
@@ -274,9 +315,14 @@
 
       const drainGrams = Number(drainWeightInput.value);
       const freshGrams = Number(freshWeightInput.value);
+      const solution = solutionInput.value.trim();
       if (!Number.isSafeInteger(drainGrams) || drainGrams < 0
           || !Number.isSafeInteger(freshGrams) || freshGrams < 0) {
         statusText.textContent = "Podaj nieujemne masy w całkowitych gramach.";
+        return;
+      }
+      if (!solution || solution.length > 120) {
+        statusText.textContent = "Wybierz lub wpisz płyn dializacyjny (maksymalnie 120 znaków).";
         return;
       }
 
@@ -287,11 +333,14 @@
         await updateDoc(doc(db, "weights", id), {
           weight_g: drainGrams,
           prev_fresh_g: freshGrams,
-          uf_g: ufGrams
+          uf_g: ufGrams,
+          solution
         });
         treatment.data.weight_g = drainGrams;
         treatment.data.prev_fresh_g = freshGrams;
         treatment.data.uf_g = ufGrams;
+        treatment.data.solution = solution;
+        solutionSource.textContent = "Płyn zapisany w rekordzie.";
         updateCalculatedUf();
         statusText.textContent = `Zapisano korektę zabiegu z ${treatment.date.toLocaleString("pl-PL")}.`;
       } catch (error) {

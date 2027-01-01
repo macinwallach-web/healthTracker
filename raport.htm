@@ -379,7 +379,7 @@
       </div>
       <div class="report-patient">
         <div><strong>Waga pacjenta:</strong> <span id="header-patient-weight">85.0 kg</span></div>
-        <div><strong>Płyn dializacyjny:</strong> 1,5% Glukoza (1,22 Ca)</div>
+        <div><strong>Płyny dializacyjne:</strong> <span id="header-fluid-label">—</span></div>
       </div>
     </div>
 
@@ -407,7 +407,7 @@
             <th>Wymiana 2<small>Wlew / Drenaż / UF</small></th>
             <th>Wymiana 3<small>Wlew / Drenaż / UF</small></th>
             <th>Wymiana 4<small>Wlew / Drenaż / UF</small></th>
-            <th>Użyte płyny</th>
+            <th>Użyte płyny<small>✎ różni się od harmonogramu</small></th>
             <th>Płyny wypite<small>ml / dobę</small></th>
             <th>Suma moczu<small>ml / dobę</small></th>
             <th>Suma parametrów wymiany<small>Wlew / Drenaż / UF / Śr. przepływ</small></th>
@@ -427,6 +427,7 @@
     import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
     import { getFirestore, collection, query, orderBy, limit, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { getAccessMessage, setAccessMessage } from "./auth-access.js";
+    import { findScheduledSolution } from "./pd-schedule-utils.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyCeXDgWy4p1qQO6UI22uu1p38STXOG2UzE",
@@ -440,7 +441,6 @@
     const COLLECTION_NAME = "weights";
     const PRESSURE_COLLECTION = "blood_pressure";
     const DEFAULT_PATIENT_WEIGHT = "—";
-    const DEFAULT_FLUID_LABEL = "1,5% Glukoza 1,22 Ca";
 
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
@@ -455,9 +455,12 @@
 
     let unsubscribeSnapshot = null;
     let unsubscribePressureSnapshot = null;
+    let unsubscribeSchedulesSnapshot = null;
     let latestWeightSnapshot = null;
+    let latestSchedulesSnapshot = null;
     let bloodPressureByDay = new Map();
     let pressureReadError = null;
+    let scheduleReadError = null;
 
     loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -492,7 +495,10 @@
         reportSection.style.display = "none";
         if (unsubscribeSnapshot) unsubscribeSnapshot();
         if (unsubscribePressureSnapshot) unsubscribePressureSnapshot();
+        if (unsubscribeSchedulesSnapshot) unsubscribeSchedulesSnapshot();
         latestWeightSnapshot = null;
+        latestSchedulesSnapshot = null;
+        scheduleReadError = null;
       }
     });
 
@@ -518,6 +524,12 @@
           <div class="ex-time">${ex.time}${tag}</div>
         </td>
       `;
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, character => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      })[character]);
     }
 
     function groupBloodPressureByDay(snapshot) {
@@ -570,27 +582,44 @@
       );
 
       latestWeightSnapshot = null;
+      latestSchedulesSnapshot = null;
       bloodPressureByDay = new Map();
       pressureReadError = null;
+      scheduleReadError = null;
       unsubscribeSnapshot = onSnapshot(q, snapshot => {
         latestWeightSnapshot = snapshot;
-        renderReport(snapshot);
+        if (latestSchedulesSnapshot || scheduleReadError) renderReport(snapshot);
       }, error => {
         statusText.textContent = "Błąd Firestore: " + error.message;
         tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:16px; color:#b91c1c;">Błąd odczytu: ${error.message}</td></tr>`;
       });
+      unsubscribeSchedulesSnapshot = onSnapshot(collection(db, "pd_schedules"), snapshot => {
+        latestSchedulesSnapshot = snapshot;
+        scheduleReadError = null;
+        if (latestWeightSnapshot) renderReport(latestWeightSnapshot);
+      }, error => {
+        latestSchedulesSnapshot = null;
+        scheduleReadError = error.message;
+        if (latestWeightSnapshot) renderReport(latestWeightSnapshot);
+        else statusText.textContent = "Błąd odczytu harmonogramu: " + error.message;
+      });
       unsubscribePressureSnapshot = onSnapshot(pressureQuery, snapshot => {
         bloodPressureByDay = groupBloodPressureByDay(snapshot);
         pressureReadError = null;
-        if (latestWeightSnapshot) renderReport(latestWeightSnapshot);
+        if (latestWeightSnapshot && (latestSchedulesSnapshot || scheduleReadError)) {
+          renderReport(latestWeightSnapshot);
+        }
       }, error => {
         pressureReadError = error.message;
-        if (latestWeightSnapshot) renderReport(latestWeightSnapshot);
+        if (latestWeightSnapshot && (latestSchedulesSnapshot || scheduleReadError)) {
+          renderReport(latestWeightSnapshot);
+        }
         else statusText.textContent = "Błąd odczytu ciśnienia: " + error.message;
       });
     }
 
     function renderReport(snapshot) {
+        const schedules = latestSchedulesSnapshot?.docs.map(document => document.data()) ?? [];
         const docsChronological = snapshot.docs.map(doc => doc.data()).reverse();
         const dayMap = new Map();
         const patientWeightByDay = new Map();
@@ -663,6 +692,9 @@
           }
 
           const isLavage = (d.event_type === "lavage_summary");
+          const recordedSolution = typeof d.solution === "string" ? d.solution.trim() : "";
+          const scheduledSolution = findScheduledSolution(schedules, ts);
+          const solution = recordedSolution || scheduledSolution;
           const outMl = isLavage
             ? Number(d.cumulative_weight_g ?? Math.round(Number(d.cumulative_weight_kg ?? 0) * 1000))
             : Number(d.weight_g ?? Math.round(Number(d.weight_kg ?? 0) * 1000));
@@ -681,7 +713,13 @@
             outMl: outMl,
             ufMl: ufMl,
             flow: Number(d.flow_rate_g_min ?? 0),
-            isLavage: isLavage
+            isLavage: isLavage,
+            solution,
+            solutionEdited: Boolean(
+              recordedSolution
+              && scheduledSolution
+              && recordedSolution.toLowerCase() !== scheduledSolution.toLowerCase()
+            )
           });
         });
 
@@ -693,9 +731,18 @@
         document.getElementById("header-patient-weight").textContent = latestPatientWeight || DEFAULT_PATIENT_WEIGHT;
 
         const sortedDays = Array.from(dayMap.values()).sort((a, b) => b.date.localeCompare(a.date));
+        const usedSolutions = [...new Set(
+          sortedDays.flatMap(day => day.exchanges.map(exchange => exchange.solution).filter(Boolean))
+        )];
+        document.getElementById("header-fluid-label").textContent = usedSolutions.length
+          ? usedSolutions.join(", ")
+          : "—";
         statusText.textContent = `Uwzględniono ${usedCount} pomiarów PD/moczu i ${fluidEntryCount} wpisów płynów z ${snapshot.size} pobranych (${sortedDays.length} dni w raporcie)`;
         if (pressureReadError) {
           statusText.textContent += ` Błąd odczytu ciśnienia: ${pressureReadError}`;
+        }
+        if (scheduleReadError) {
+          statusText.textContent += ` Błąd odczytu harmonogramu: ${scheduleReadError}`;
         }
 
         if (sortedDays.length === 0) {
@@ -717,7 +764,15 @@
           const totalUf = totalDrainUf + day.urineMl;
           const avgFlow = flowCount > 0 ? Math.round(flowSum / flowCount) : 0;
           const ufClass = totalUf >= 0 ? "uf-pos" : "uf-neg";
-          const fluidsText = list.length > 0 ? `${list.length} × ${DEFAULT_FLUID_LABEL}` : "—";
+          const fluidsText = list.length > 0
+            ? list.map((exchange, index) => {
+              const label = exchange.solution ? escapeHtml(exchange.solution) : "Brak danych";
+              const editedMarker = exchange.solutionEdited
+                ? '<span class="ml-1 font-bold text-amber-400" title="Płyn różni się od harmonogramu" aria-label="Ręczna zmiana płynu">✎</span>'
+                : "";
+              return `<span class="block">${index + 1}. ${label}${editedMarker}</span>`;
+            }).join("")
+            : "—";
           const currentWeight = patientWeightByDay.get(day.date);
           const previousWeight = patientWeightByDay.get(getPreviousDateKey(day.date));
           const weightDelta = currentWeight !== undefined && previousWeight !== undefined
