@@ -123,16 +123,14 @@ bool sendRecordToFirestore(
 
   String payload = "{\"fields\": {";
   payload += "\"event_type\": {\"stringValue\": \"" + eventType + "\"},";
-  payload += "\"weight_kg\": {\"doubleValue\": " + String(weightKg, 3) + "},";
   payload += "\"weight_g\": {\"integerValue\": \"" + String((int)round(weightKg * 1000.0f)) + "\"}";
 
   if (eventType == "drain") {
     payload += ",\"drain_duration_sec\": {\"integerValue\": \"" + String(durationSec) + "\"}";
     payload += ",\"flow_rate_g_min\": {\"doubleValue\": " + String(flowRateGPerMin, 1) + "}";
     if (g_hasPrevFresh) {
-      payload += ",\"prev_fresh_kg\": {\"doubleValue\": " + String(g_prevFreshWeightKg, 3) + "}";
-      payload += ",\"uf_kg\": {\"doubleValue\": " + String(ufKg, 3) + "}";
-      payload += ",\"uf_ml\": {\"integerValue\": \"" + String((int)round(ufKg * 1000.0f)) + "\"}";
+      payload += ",\"prev_fresh_g\": {\"integerValue\": \"" + String((int)round(g_prevFreshWeightKg * 1000.0f)) + "\"}";
+      payload += ",\"uf_g\": {\"integerValue\": \"" + String((int)round(ufKg * 1000.0f)) + "\"}";
     }
 
     // Dane optyczne (mętność + kolor RGB)

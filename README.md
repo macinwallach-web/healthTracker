@@ -58,11 +58,9 @@ Każdy zapis trafia do kolekcji zdefiniowanej w `COLLECTION` (domyślnie `weight
 {
   "event_type": "drain",
   "solution": "2.27%",
-  "weight_kg": 2.490,
   "weight_g": 2490,
-  "prev_fresh_kg": 2.130,
-  "uf_kg": 0.360,
-  "uf_ml": 360,
+  "prev_fresh_g": 2130,
+  "uf_g": 360,
   "drain_duration_sec": 905,
   "flow_rate_g_min": 165.1,
   "recorded_at": "2026-11-24T06:30:00Z"

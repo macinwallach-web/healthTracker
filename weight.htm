@@ -280,7 +280,6 @@
       try {
         await addDoc(collection(db, COLLECTION_NAME), {
           event_type: PATIENT_WEIGHT_EVENT,
-          weight_kg: weightKg,
           weight_g: Math.round(weightKg * 1000),
           recorded_at: Timestamp.now()
         });
@@ -335,12 +334,12 @@
           } else if (docSnap._document && docSnap._document.createTime && docSnap._document.createTime.timestamp) {
             ts = docSnap._document.createTime.timestamp.toDate();
           }
-          const weightKg = Number(d.weight_kg ?? d.weight ?? 0);
+          const weightG = Number(d.weight_g ?? Math.round(Number(d.weight_kg ?? d.weight ?? 0) * 1000));
           return {
             id: docSnap.id,
             event_type: d.event_type || "unknown",
-            weight_kg: weightKg,
-            weight_g: Number(d.weight_g ?? Math.round(weightKg * 1000)),
+            weight_kg: weightG / 1000,
+            weight_g: weightG,
             circumference_cm: Number(d.circumference_cm ?? 0),
             recorded_at: ts
           };

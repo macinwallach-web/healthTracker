@@ -216,9 +216,24 @@
       return data.recorded_at?.toDate ? data.recorded_at.toDate() : null;
     }
 
+    function getWeightGrams(data) {
+      return Number(data.weight_g ?? Math.round(Number(data.weight_kg ?? data.weight ?? 0) * 1000));
+    }
+
     function getUrineMl(data) {
-      const grams = Number(data.weight_g ?? Math.round(Number(data.weight_kg ?? data.weight ?? 0) * 1000));
+      const grams = getWeightGrams(data);
       return Number.isFinite(grams) && grams > 0 ? grams : 0;
+    }
+
+    function getUfMl(data) {
+      if (data.uf_g !== undefined) return Number(data.uf_g);
+      if (data.uf_ml !== undefined) return Number(data.uf_ml);
+      if (data.uf_kg !== undefined) return Math.round(Number(data.uf_kg) * 1000);
+      const freshGrams = Number(data.prev_fresh_g ?? Math.round(Number(data.prev_fresh_kg) * 1000));
+      const drainedGrams = getWeightGrams(data);
+      return Number.isFinite(freshGrams) && Number.isFinite(drainedGrams)
+        ? drainedGrams - freshGrams
+        : NaN;
     }
 
     function getRecordKey(entry, volume) {
@@ -290,7 +305,7 @@
         .filter(entry => Number.isFinite(entry.volume) && entry.volume !== 0);
       const ufKeys = new Set(ufEntries.map(entry => getRecordKey(entry, entry.volume)));
       entries.filter(entry => entry.eventType === "drain").forEach(entry => {
-        const volume = Number(entry.data.uf_ml);
+        const volume = getUfMl(entry.data);
         if (!Number.isFinite(volume) || volume === 0 ||
             ufKeys.has(getRecordKey(entry, volume))) return;
         ufEntries.push({ ...entry, volume });
@@ -309,7 +324,7 @@
       periodWeightEntries = entries.filter(entry => entry.eventType === "patient_weight")
         .map(entry => ({
           recordedAt: entry.recordedAt,
-          weightKg: Number(entry.data.weight_kg ?? entry.data.weight)
+          weightKg: getWeightGrams(entry.data) / 1000
         }))
         .filter(entry => Number.isFinite(entry.weightKg) && entry.weightKg > 0)
         .sort((a, b) => a.recordedAt - b.recordedAt);
@@ -416,7 +431,7 @@
         rollingWeightEntries = snapshot.docs.map(document => {
           const data = document.data();
           const recordedAt = parseTimestamp(data);
-          const weightKg = Number(data.weight_kg ?? data.weight);
+          const weightKg = getWeightGrams(data) / 1000;
           if (data.event_type !== "patient_weight" || !recordedAt ||
               !Number.isFinite(weightKg) || weightKg <= 0) return null;
           return { recordedAt, weightKg };

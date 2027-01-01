@@ -540,7 +540,7 @@
           collectionName: COLLECTION_NAME,
           data: {
             event_type: "patient_weight",
-            weight_kg: row.correctedWeightKg,
+            weight_g: Math.round(row.correctedWeightKg * 1000),
             recorded_at: recordedAt
           }
         }];
@@ -591,7 +591,6 @@
           collectionName: COLLECTION_NAME,
           data: {
             event_type: "urine",
-            weight_kg: weightG / 1000,
             weight_g: weightG,
             recorded_at: recordedAt
           }
@@ -615,7 +614,7 @@
           <th class="py-3 px-4">Waga (pomijana)</th>
           <th class="py-3 px-4">Waga skorygowana — importowana</th>
         `;
-        previewDescription.textContent = "Kolumna „waga” jest pomijana; waga skorygowana zostanie zapisana jako weight_kg.";
+        previewDescription.textContent = "Kolumna „waga” jest pomijana; waga skorygowana zostanie zapisana w gramach jako weight_g.";
         previewTbody.innerHTML = preparedRecords.map(row => `
           <tr>
             <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatLocalDate(row.recordedAt)}</td>
@@ -658,7 +657,7 @@
           <th class="py-3 px-4">Typ UF</th>
           <th class="py-3 px-4">Bilans (ml)</th>
         `;
-        previewDescription.textContent = "Każdy wiersz zapisuje pełny rekord fluid_balance. Jeśli mocz (ml) jest większy od 0, powstaje dodatkowy rekord urine zgodny z formatem M5Stack (weight_g, weight_kg, recorded_at).";
+        previewDescription.textContent = "Każdy wiersz zapisuje pełny rekord fluid_balance. Jeśli mocz (ml) jest większy od 0, powstaje dodatkowy rekord urine (weight_g, recorded_at).";
         previewTbody.innerHTML = preparedRecords.map(row => `
           <tr>
             <td class="py-3 px-4 text-slate-300 whitespace-nowrap">${formatLocalDate(row.recordedAt)}</td>

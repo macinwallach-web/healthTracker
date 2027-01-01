@@ -230,7 +230,6 @@
       try {
         const record = {
           event_type: "urine",
-          weight_kg: volumeMl / 1000,
           weight_g: volumeMl,
           recorded_at: Timestamp.fromDate(recordedAt),
           ...(specificGravity !== null ? { specific_gravity: specificGravity } : {})

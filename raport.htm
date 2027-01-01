@@ -639,7 +639,8 @@
 
           // Waga pacjenta nie jest liczona do UF ani wymian — zapamiętujemy ją wyłącznie do wyświetlenia
           if (d.event_type === "patient_weight") {
-            const wKg = Number(d.weight_kg ?? d.weight ?? 0);
+            const weightG = Number(d.weight_g ?? Math.round(Number(d.weight_kg ?? d.weight ?? 0) * 1000));
+            const wKg = weightG / 1000;
             if (wKg > 0) {
               patientWeightByDay.set(dateKey, wKg);
               getDay(dateKey).patientWeight = wKg;
@@ -680,16 +681,16 @@
 
           const isLavage = (d.event_type === "lavage_summary");
           const outMl = isLavage
-            ? Math.round(Number(d.cumulative_weight_kg ?? 0) * 1000)
+            ? Number(d.cumulative_weight_g ?? Math.round(Number(d.cumulative_weight_kg ?? 0) * 1000))
             : Number(d.weight_g ?? Math.round(Number(d.weight_kg ?? 0) * 1000));
 
           const inMl = isLavage
-            ? Math.round(Number(d.target_bag_kg ?? 2.0) * 1000)
-            : Math.round(Number(d.prev_fresh_kg ?? 2.0) * 1000);
+            ? Number(d.target_bag_g ?? Math.round(Number(d.target_bag_kg ?? 2.0) * 1000))
+            : Number(d.prev_fresh_g ?? Math.round(Number(d.prev_fresh_kg ?? 2.0) * 1000));
 
           const ufMl = isLavage
-            ? (d.net_uf_ml !== undefined ? Number(d.net_uf_ml) : (outMl - inMl))
-            : (d.uf_ml !== undefined ? Number(d.uf_ml) : (outMl - inMl));
+            ? Number(d.net_uf_g ?? d.net_uf_ml ?? (outMl - inMl))
+            : Number(d.uf_g ?? d.uf_ml ?? (d.uf_kg !== undefined ? Math.round(Number(d.uf_kg) * 1000) : outMl - inMl));
 
           day.exchanges.push({
             time: timeStr,

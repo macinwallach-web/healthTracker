@@ -166,8 +166,8 @@
     }
 
     function formatRecordValue(data) {
-      if (data.weight_kg !== undefined) return `${Number(data.weight_kg).toFixed(3)} kg`;
       if (data.weight_g !== undefined) return `${escapeHtml(data.weight_g)} g/ml`;
+      if (data.weight_kg !== undefined) return `${Number(data.weight_kg).toFixed(3)} kg`;
       if (data.circumference_cm !== undefined) return `${Number(data.circumference_cm).toFixed(1)} cm`;
       if (data.weight !== undefined) return escapeHtml(data.weight);
       return "—";

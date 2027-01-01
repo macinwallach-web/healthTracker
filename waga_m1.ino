@@ -43,8 +43,10 @@ const unsigned long MODE_SELECT_TIMEOUT_MS = 8000; // Czas na wybór trybu, jeś
 
 // --- Progi detekcji i stabilizacji dla trybu 3: waga specjalistyczna PD (z waga_PD.ino) ---
 const float PD_MIN_BAG_WEIGHT_KG        = 0.500f; // Minimalna masa worka ze świeżym płynem (500 g)
-const float PD_ZERO_THRESHOLD_KG        = 0.100f; // Tolerancja zera (100 g)
+const float PD_ZERO_THRESHOLD_KG        = 0.200f; // Tolerancja zera (200 g)
 const float PD_DRAIN_START_KG           = 0.050f; // Próg wykrycia początku drenażu (50 g)
+const float PD_FLOW_RATE_START_KG        = 0.500f;
+const float PD_FLOW_RATE_END_KG          = 1.000f;
 const float PD_STABILITY_WINDOW_KG      = 0.020f; // Okno stabilizacji pomiaru (±20 g)
 const float PD_FLUSH_DELTA_KG           = 0.100f; // Próg wykrycia przyrostu podczas przepłukania (100 g)
 const unsigned long PD_FRESH_STABLE_MS      = 3000;
@@ -105,6 +107,12 @@ unsigned long g_drainStartMs = 0;
 unsigned long g_drainDurationSec = 0;
 float g_drainBaseWeightKg = 0.0f;
 float g_drainFinalMassKg = 0.0f;
+unsigned long g_flowRateStartMs = 0;
+unsigned long g_flowRateEndMs = 0;
+float g_drainFlowRateGPerMin = 0.0f;
+bool g_flowRateStartReached = false;
+bool g_flowRateEndReached = false;
+bool g_drainFlowRateValid = false;
 float g_flushStartWeightKg = 0.0f;
 unsigned long g_inflowStartMs = 0;
 unsigned long g_inflowEstimatedMs = 0;
@@ -389,16 +397,16 @@ bool sendRecordToFirestore(const String& eventType, float weightKg, float ufKg =
 
     String payload = "{\"fields\": {";
     payload += "\"event_type\": {\"stringValue\": \"" + escapeJsonString(eventType) + "\"},";
-    payload += "\"weight_kg\": {\"doubleValue\": " + String(weightKg, 3) + "},";
     payload += "\"weight_g\": {\"integerValue\": \"" + String(weightG) + "\"}";
 
     if (eventType == "drain") {
       payload += ",\"drain_duration_sec\": {\"integerValue\": \"" + String(durationSec) + "\"}";
       payload += ",\"flow_rate_g_min\": {\"doubleValue\": " + String(flowRateGPerMin, 1) + "}";
       if (g_hasPrevFresh) {
-        payload += ",\"prev_fresh_kg\": {\"doubleValue\": " + String(g_prevFreshWeightKg, 3) + "}";
-        payload += ",\"uf_kg\": {\"doubleValue\": " + String(ufKg, 3) + "}";
-        payload += ",\"uf_ml\": {\"integerValue\": \"" + String(static_cast<int>(roundf(ufKg * 1000.0f))) + "\"}";
+        int prevFreshG = static_cast<int>(roundf(g_prevFreshWeightKg * 1000.0f));
+        int ufG = static_cast<int>(roundf(ufKg * 1000.0f));
+        payload += ",\"prev_fresh_g\": {\"integerValue\": \"" + String(prevFreshG) + "\"}";
+        payload += ",\"uf_g\": {\"integerValue\": \"" + String(ufG) + "\"}";
       }
     }
 
@@ -608,7 +616,64 @@ void drawCenteredScreen(const char* line1, uint16_t col1, const char* line2 = ""
   }
 }
 
-void drawHandHygieneScreen() {
+void drawStepHeader(const char* title, uint16_t color) {
+  M5.Display.fillRect(0, 0, 320, 32, color);
+  M5.Display.setTextPadding(0);
+  M5.Display.setTextColor(WHITE, color);
+  M5.Display.setTextSize(2);
+  M5.Display.setTextDatum(top_left);
+  M5.Display.drawString(title, 8, 8);
+  M5.Display.setTextDatum(top_right);
+  M5.Display.drawString(getLocalTimeFormatted(), 312, 8);
+}
+
+void drawPreparationScreen() {
+  M5.Display.fillScreen(BLACK);
+  drawStepHeader("3. PRZYGOTOWANIE", YELLOW);
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.setTextColor(WHITE, BLACK);
+  M5.Display.setTextSize(2);
+  M5.Display.drawString("Przygotuj worki i zestaw", cx, cy - 25);
+  M5.Display.setTextColor(CYAN, BLACK);
+  M5.Display.drawString("Oproznij wage: tarowanie", cx, cy + 10);
+  M5.Display.setTextColor(LIGHTGREY, BLACK);
+  M5.Display.drawString("Zacisk zamkniety", cx, cy + 45);
+}
+
+void drawBagCheckScreen() {
+  M5.Display.fillScreen(BLACK);
+  drawStepHeader("2. SPRAWDZ WORKI", CYAN);
+  M5.Display.setTextDatum(middle_center);
+  M5.Display.setTextColor(WHITE, BLACK);
+  M5.Display.setTextSize(2);
+  M5.Display.drawString("Termin i brak uszkodzen", cx, cy - 15);
+  M5.Display.setTextColor(YELLOW, BLACK);
+  M5.Display.drawString("Zmieszaj obie komory", cx, cy + 25);
+}
+
+void drawHandHygieneScreen(bool numberedStep = false) {
+  if (numberedStep) {
+    M5.Display.fillScreen(BLACK);
+    drawStepHeader("1. PRZYGOTOWANIE", CYAN);
+    M5.Display.setTextDatum(middle_center);
+    M5.Display.setTextPadding(0);
+    M5.Display.setTextColor(WHITE, BLACK);
+    M5.Display.setTextSize(2);
+    M5.Display.setTextColor(YELLOW, BLACK);
+    M5.Display.drawString("Przygotuj stanowisko", cx, cy - 72);
+    M5.Display.setTextColor(WHITE, BLACK);
+    M5.Display.drawString("Przygotuj 2 nowe korki", cx, cy - 48);
+    M5.Display.drawString("i papierowe reczniki", cx, cy - 24);
+    M5.Display.setTextColor(YELLOW, BLACK);
+    M5.Display.drawString("Zaloz maseczke", cx, cy);
+    M5.Display.setTextColor(WHITE, BLACK);
+    M5.Display.drawString("Wyjmij zestaw transferowy", cx, cy + 24);
+    M5.Display.drawString("spod ubrania", cx, cy + 48);
+    M5.Display.setTextColor(YELLOW, BLACK);
+    M5.Display.drawString("Umyj i zdezynfekuj rece", cx, cy + 72);
+    return;
+  }
+
   M5.Display.fillScreen(CYAN);
   M5.Display.setTextDatum(middle_center);
   M5.Display.setTextPadding(0);
@@ -616,34 +681,40 @@ void drawHandHygieneScreen() {
   M5.Display.setTextSize(3);
   M5.Display.drawString("HIGIENA RAK", cx, cy - 30);
   M5.Display.setTextSize(2);
-  M5.Display.drawString("Umyj i zdezynfekuj rece", cx, cy + 5);
+  M5.Display.drawString("Zaloz maseczke", cx, cy + 5);
   M5.Display.setTextSize(3);
-  M5.Display.drawString("Zaloz maseczke", cx, cy + 50);
+  M5.Display.drawString("Umyj i zdezynfekuj rece", cx, cy + 50);
 }
 
-void drawInflowCountdownScreen(unsigned long remainingSeconds) {
+void drawInflowCountdownScreen(unsigned long remainingSeconds, bool drawStaticContent) {
   char timeText[16];
   snprintf(timeText, sizeof(timeText), "%lu:%02lu",
            remainingSeconds / 60UL, remainingSeconds % 60UL);
 
-  M5.Display.fillScreen(BLACK);
-  M5.Display.fillRect(0, 0, 320, 32, PURPLE);
-  M5.Display.setTextPadding(0);
-  M5.Display.setTextDatum(top_left);
-  M5.Display.setTextColor(WHITE, PURPLE);
-  M5.Display.setTextSize(2);
-  M5.Display.drawString("5. WPLYW", 8, 8);
+  if (drawStaticContent) {
+    M5.Display.fillScreen(BLACK);
+    drawStepHeader("7. WPLYW", PURPLE);
+
+    M5.Display.setTextDatum(middle_center);
+    M5.Display.setTextColor(CYAN, BLACK);
+    M5.Display.setTextSize(2);
+    M5.Display.drawString("Pozostalo (szac.)", cx, cy - 45);
+    M5.Display.setTextColor(YELLOW, BLACK);
+    M5.Display.setTextSize(2);
+    M5.Display.drawString("Zacisk pozostaje otwarty", cx, cy + 60);
+  } else {
+    M5.Display.setTextDatum(top_right);
+    M5.Display.setTextColor(WHITE, PURPLE);
+    M5.Display.setTextSize(2);
+    M5.Display.drawString(getLocalTimeFormatted(), 312, 8);
+  }
 
   M5.Display.setTextDatum(middle_center);
-  M5.Display.setTextColor(CYAN, BLACK);
-  M5.Display.setTextSize(2);
-  M5.Display.drawString("Pozostalo (szac.)", cx, cy - 45);
   M5.Display.setTextColor(WHITE, BLACK);
   M5.Display.setTextSize(5);
+  M5.Display.setTextPadding(190);
   M5.Display.drawString(timeText, cx, cy + 5);
-  M5.Display.setTextColor(YELLOW, BLACK);
-  M5.Display.setTextSize(2);
-  M5.Display.drawString("Zacisk pozostaje otwarty", cx, cy + 60);
+  M5.Display.setTextPadding(0);
 }
 
 void drawModeSelectScreen(int secLeft) {
@@ -711,17 +782,16 @@ void resetStabilityTracker() {
 }
 
 bool calculateInflowEstimateMs(unsigned long& estimateMs) {
-  if (!g_hasPrevFresh || g_drainDurationSec == 0 ||
+  if (!g_hasPrevFresh || !g_drainFlowRateValid ||
       !isfinite(g_prevFreshWeightKg) || g_prevFreshWeightKg <= 0.0f ||
-      !isfinite(g_drainFinalMassKg) || g_drainFinalMassKg <= 0.0f) {
+      !isfinite(g_drainFlowRateGPerMin) || g_drainFlowRateGPerMin <= 0.0f) {
     return false;
   }
 
   // Approximate solution volume as bag mass in grams; the current reading includes packaging.
   // TODO: Add a second scale under the inflow bag to confirm actual flow and its end.
   const double estimatedVolumeMl = static_cast<double>(g_prevFreshWeightKg) * 1000.0;
-  const double averageFlowMlPerMin =
-      static_cast<double>(g_drainFinalMassKg) * 60000.0 / g_drainDurationSec;
+  const double averageFlowMlPerMin = static_cast<double>(g_drainFlowRateGPerMin);
   const double durationMs = estimatedVolumeMl / averageFlowMlPerMin * 60000.0;
   if (!isfinite(averageFlowMlPerMin) || averageFlowMlPerMin <= 0.0 ||
       !isfinite(durationMs) || durationMs < 1000.0 ||
@@ -735,15 +805,11 @@ bool calculateInflowEstimateMs(unsigned long& estimateMs) {
 
 bool performTare() {
   if (g_mode == MODE_PD_SCALE) {
-    drawHandHygieneScreen();
+    drawHandHygieneScreen(true);
     delay(3000);
-    drawCenteredScreen("SPRAWDZ WORKI", CYAN, "Termin i brak uszkodzen", WHITE,
-                       "Zmieszaj obie komory", YELLOW);
+    drawBagCheckScreen();
     delay(3000);
-    drawCenteredScreen("1. PRZYGOTOWANIE", YELLOW,
-                       "Przygotuj worki i zestaw", WHITE,
-                       "Oproznij wage: tarowanie", CYAN,
-                       "Zacisk zamkniety", LIGHTGREY);
+    drawPreparationScreen();
   } else {
     drawCenteredScreen("TAROWANIE...", YELLOW, "Oproznij wage", WHITE);
   }
@@ -806,7 +872,7 @@ void shutdownDevice();
 void showInflowEndGuidance() {
   playBeep(1500, 200, 3, 80);
 
-  drawCenteredScreen("CZAS MINAL", ORANGE, "Sprawdz koniec wplywu", WHITE,
+  drawCenteredScreen("KONIEC WYMIANY", ORANGE, "Sprawdz koniec wplywu", WHITE,
                      "Jesli trwa, poczekaj", YELLOW);
   delay(PD_END_GUIDANCE_PAGE_MS);
 
@@ -836,8 +902,17 @@ void showInflowEndGuidance() {
 void loopInflowEstimate() {
   if (!g_inflowEstimateValid) {
     if (!g_inflowErrorShown) {
-      drawCenteredScreen("BRAK ESTYMACJI", RED, "Czas wplywu nieznany", WHITE,
-                         "BtnB: pomin szacunek", YELLOW);
+      M5.Display.fillScreen(BLACK);
+      drawStepHeader("7. WPLYW", PURPLE);
+      M5.Display.setTextDatum(middle_center);
+      M5.Display.setTextColor(RED, BLACK);
+      M5.Display.setTextSize(3);
+      M5.Display.drawString("BRAK ESTYMACJI", cx, cy - 35);
+      M5.Display.setTextColor(WHITE, BLACK);
+      M5.Display.setTextSize(2);
+      M5.Display.drawString("Czas wplywu nieznany", cx, cy + 10);
+      M5.Display.setTextColor(YELLOW, BLACK);
+      M5.Display.drawString("BtnB: pomin szacunek", cx, cy + 45);
       playBeep(400, 90, 2);
       g_inflowErrorShown = true;
     }
@@ -854,7 +929,7 @@ void loopInflowEstimate() {
   unsigned long remainingSec = remainingMs / 1000UL;
   if ((remainingMs % 1000UL) > 0) remainingSec++;
   if (!g_inflowCountdownDrawn || remainingSec != g_inflowLastShownSec) {
-    drawInflowCountdownScreen(remainingSec);
+    drawInflowCountdownScreen(remainingSec, !g_inflowCountdownDrawn);
     g_inflowLastShownSec = remainingSec;
     g_inflowCountdownDrawn = true;
   }
@@ -862,15 +937,7 @@ void loopInflowEstimate() {
 
 // --- Ekran cyklu PD (przeniesiony z waga_PD.ino na M5Unified) ---
 void drawPdStatusScreen(float weightKg, const char* stepTitle, uint16_t headerColor, const char* instruction, const char* extraInfo = "", const char* actionHint = "") {
-  M5.Display.fillRect(0, 0, 320, 32, headerColor);
-  M5.Display.setTextPadding(0);
-  M5.Display.setTextDatum(top_left);
-  M5.Display.setTextColor(WHITE, headerColor);
-  M5.Display.setTextSize(2);
-  M5.Display.drawString(stepTitle, 8, 8);
-
-  M5.Display.setTextDatum(top_right);
-  M5.Display.drawString(getLocalTimeFormatted(), 312, 8);
+  drawStepHeader(stepTitle, headerColor);
 
   M5.Display.setTextDatum(top_center);
   M5.Display.setTextPadding(320);
@@ -1332,6 +1399,10 @@ void loopPdCycle() {
     // Pełny reset cyklu od kroku 1
     performTare();
     g_drainStarted = false;
+    g_flowRateStartReached = false;
+    g_flowRateEndReached = false;
+    g_drainFlowRateValid = false;
+    g_drainFlowRateGPerMin = 0.0f;
     g_inflowEstimateValid = false;
     g_pdState = STATE_WEIGH_FRESH;
     return;
@@ -1358,14 +1429,14 @@ void loopPdCycle() {
   if (fabsf(weightKg) < 0.001f) weightKg = 0.000f;
 
   switch (g_pdState) {
-    // KROK 1: Tarowanie (gdy wywołane z cyklu)
+    // KROK 3: Tarowanie (gdy wywołane z cyklu)
     case STATE_TARE: {
       performTare();
       g_pdState = STATE_WEIGH_FRESH;
       break;
     }
 
-    // KROK 2: Ważenie świeżego płynu do ustabilizowania i zapis w dzienniku
+    // KROK 4: Ważenie świeżego płynu do ustabilizowania i zapis w dzienniku
     case STATE_WEIGH_FRESH: {
       char extra[48] = "Zawies worek (>0.5 kg)";
       if (weightKg >= PD_MIN_BAG_WEIGHT_KG) {
@@ -1396,13 +1467,12 @@ void loopPdCycle() {
       } else {
         resetStabilityTracker();
       }
-      drawPdStatusScreen(weightKg, "2. ROZTWOR", DARKGREEN, "Wazenie worka", extra);
+      drawPdStatusScreen(weightKg, "4. ROZTWOR", DARKGREEN, "Wazenie worka", extra);
       break;
     }
 
-    // KROK 3a: Oczekiwanie na powrót wagi do ~0 po zdjęciu świeżego worka
+    // KROK 5a: Oczekiwanie na powrót wagi do ~0 po zdjęciu świeżego worka
     case STATE_WAIT_ZERO: {
-      const char* extra = "Zdejmij worek";
       if (fabsf(weightKg) <= PD_ZERO_THRESHOLD_KG) {
         if (!g_isStabilizing) {
           g_stableSinceMs = millis();
@@ -1419,11 +1489,11 @@ void loopPdCycle() {
       } else {
         resetStabilityTracker();
       }
-      drawPdStatusScreen(weightKg, "3. ZERO BAZY", NAVY, "Czekaj na zero", extra);
+      drawPdStatusScreen(weightKg, "5. WYPLYW", MAROON, "Zdejmij worek");
       break;
     }
 
-    // KROK 3b: Pomiar drenowania; koniec po powrocie masy do zera na 5 sekund
+    // KROK 5b: Pomiar drenowania; koniec po powrocie masy do zera na 5 sekund
     case STATE_DRAINING: {
       float drainedMassKg = weightKg - g_drainBaseWeightKg;
       char extra[48] = "";
@@ -1433,10 +1503,34 @@ void loopPdCycle() {
           g_drainStarted = true;
           g_drainStartMs = millis();
           g_drainFinalMassKg = drainedMassKg;
+          g_flowRateStartMs = 0;
+          g_flowRateEndMs = 0;
+          g_drainFlowRateGPerMin = 0.0f;
+          g_flowRateStartReached = false;
+          g_flowRateEndReached = false;
+          g_drainFlowRateValid = false;
           resetStabilityTracker();
         }
       } else {
         unsigned long nowMs = millis();
+        if (!g_flowRateStartReached && drainedMassKg >= PD_FLOW_RATE_START_KG) {
+          g_flowRateStartMs = nowMs;
+          g_flowRateStartReached = true;
+        }
+        if (!g_flowRateEndReached && drainedMassKg >= PD_FLOW_RATE_END_KG) {
+          g_flowRateEndMs = nowMs;
+          g_flowRateEndReached = true;
+          if (g_flowRateStartReached) {
+            unsigned long flowIntervalMs = g_flowRateEndMs - g_flowRateStartMs;
+            if (flowIntervalMs > 0) {
+              const double flowRateGPerMin =
+                  (PD_FLOW_RATE_END_KG - PD_FLOW_RATE_START_KG) * 1000.0 * 60000.0 / flowIntervalMs;
+              g_drainFlowRateGPerMin = static_cast<float>(flowRateGPerMin);
+              g_drainFlowRateValid = isfinite(g_drainFlowRateGPerMin) && g_drainFlowRateGPerMin > 0.0f;
+            }
+          }
+        }
+
         bool nearZero = fabsf(drainedMassKg) <= PD_ZERO_THRESHOLD_KG
                         && g_drainFinalMassKg > PD_ZERO_THRESHOLD_KG;
         if (nearZero) {
@@ -1450,16 +1544,12 @@ void loopPdCycle() {
         }
 
         unsigned long elapsedSec = (nowMs - g_drainStartMs) / 1000UL;
-        float flowRate = (elapsedSec > 0) ? ((drainedMassKg * 1000.0f) / (elapsedSec / 60.0f)) : 0.0f;
         if (g_isStabilizing) {
           unsigned long nearZeroMs = nowMs - g_stableSinceMs;
           snprintf(extra, sizeof(extra), "Masa ~0: %.1f/5s", nearZeroMs / 1000.0f);
 
           if (nearZeroMs >= PD_DRAIN_ZERO_CONFIRM_MS) {
             g_drainDurationSec = (g_stableSinceMs - g_drainStartMs) / 1000UL;
-            float finalFlowRate = (g_drainDurationSec > 0)
-                                    ? ((g_drainFinalMassKg * 1000.0f) / (g_drainDurationSec / 60.0f))
-                                    : 0.0f;
 
             // Obliczenie ultrafiltracji: aktualny drenaż minus poprzedni świeży worek
             float ufKg = 0.0f;
@@ -1471,7 +1561,8 @@ void loopPdCycle() {
 
             drawCenteredScreen("Zapis drenazu...", YELLOW, ufBuf, WHITE);
 
-            bool ok = sendRecordToFirestore("drain", g_drainFinalMassKg, ufKg, g_drainDurationSec, finalFlowRate);
+            float flowRateForRecord = g_drainFlowRateValid ? g_drainFlowRateGPerMin : 0.0f;
+            bool ok = sendRecordToFirestore("drain", g_drainFinalMassKg, ufKg, g_drainDurationSec, flowRateForRecord);
             playBeep(1500, 200, ok ? 2 : 3, 80);
 
             // Teraz aktualny świeży worek (z kroku 2) staje się "poprzednim" dla kolejnego cyklu
@@ -1491,7 +1582,13 @@ void loopPdCycle() {
             break;
           }
         } else {
-          snprintf(extra, sizeof(extra), "Czas: %lus | %.0f g/min", elapsedSec, flowRate);
+          if (g_drainFlowRateValid) {
+            snprintf(extra, sizeof(extra), "Srednia: %.0f g/min", g_drainFlowRateGPerMin);
+          } else if (g_flowRateStartReached) {
+            snprintf(extra, sizeof(extra), "Pomiar 500-1000 g");
+          } else {
+            snprintf(extra, sizeof(extra), "Czas: %lus | czekam na 500g", elapsedSec);
+          }
         }
       }
       const char* drainInstruction = g_isStabilizing
@@ -1500,11 +1597,11 @@ void loopPdCycle() {
       const char* drainHint = (g_drainStarted && !g_isStabilizing)
                                 ? "Po wyplywie podnies worek"
                                 : "";
-      drawPdStatusScreen(drainedMassKg, "3. WYPLYW", MAROON, drainInstruction, extra, drainHint);
+      drawPdStatusScreen(drainedMassKg, "5. WYPLYW", MAROON, drainInstruction, extra, drainHint);
       break;
     }
 
-    // KROK 4: Wykrycie przyrostu masy podczas przepłukania
+    // KROK 6: Wykrycie przyrostu masy podczas przepłukania
     case STATE_FLUSHING: {
       float flushDeltaKg = weightKg - g_flushStartWeightKg;
       char extra[48];
@@ -1533,7 +1630,7 @@ void loopPdCycle() {
         break;
       }
 
-      drawPdStatusScreen(weightKg, "4. PRZEPL.", PURPLE, "Przeplukanie", extra,
+      drawPdStatusScreen(weightKg, "6. PRZEPL.", PURPLE, "Przeplukanie", extra,
                          "Zacisk pozostaje otwarty");
       break;
     }

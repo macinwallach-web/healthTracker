@@ -315,15 +315,28 @@
             ts = docSnap._document.createTime.timestamp.toDate();
           }
 
+          const weightG = Number(d.weight_g ?? Math.round(Number(d.weight_kg ?? d.weight ?? 0) * 1000));
+          const prevFreshG = d.prev_fresh_g != null
+            ? Number(d.prev_fresh_g)
+            : d.prev_fresh_kg != null ? Math.round(Number(d.prev_fresh_kg) * 1000) : null;
+          const ufG = d.uf_g != null
+            ? Number(d.uf_g)
+            : d.uf_ml != null
+              ? Number(d.uf_ml)
+              : d.uf_kg != null
+                ? Math.round(Number(d.uf_kg) * 1000)
+                : prevFreshG !== null ? weightG - prevFreshG : null;
           return {
             id: docSnap.id,
             event_type: d.event_type || (d.unit ? "legacy" : "unknown"),
             solution: d.solution || null,
             is_simulated: Boolean(d.is_simulated),
-            weight_kg: Number(d.weight_kg ?? d.weight ?? 0),
-            weight_g: Number(d.weight_g ?? Math.round((d.weight_kg ?? d.weight ?? 0) * 1000)),
-            prev_fresh_kg: d.prev_fresh_kg !== undefined ? Number(d.prev_fresh_kg) : null,
-            uf_ml: d.uf_ml !== undefined ? Number(d.uf_ml) : null,
+            weight_g: weightG,
+            weight_kg: weightG / 1000,
+            prev_fresh_g: prevFreshG,
+            prev_fresh_kg: prevFreshG !== null ? prevFreshG / 1000 : null,
+            uf_g: ufG,
+            uf_ml: ufG,
             drain_duration_sec: d.drain_duration_sec !== undefined ? Number(d.drain_duration_sec) : null,
             flow_rate_g_min: d.flow_rate_g_min !== undefined ? Number(d.flow_rate_g_min) : null,
             recorded_at: ts
@@ -410,11 +423,9 @@
           recordsToCreate.push({
             event_type: "drain",
             solution: slot.solution,
-            weight_kg: drainKg,
             weight_g: drainGrams,
-            prev_fresh_kg: prevFreshKg,
-            uf_kg: Number((ufMl / 1000.0).toFixed(3)),
-            uf_ml: ufMl,
+            prev_fresh_g: Math.round(prevFreshKg * 1000),
+            uf_g: ufMl,
             drain_duration_sec: durationSec,
             flow_rate_g_min: flowRate,
             is_simulated: true,
@@ -428,7 +439,6 @@
           recordsToCreate.push({
             event_type: "fresh",
             solution: slot.solution,
-            weight_kg: nextFreshKg,
             weight_g: Math.round(nextFreshKg * 1000),
             is_simulated: true,
             recorded_at: Timestamp.fromDate(freshDate)
